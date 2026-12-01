@@ -116,6 +116,11 @@ import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRout
 import { installAppUpdateChecks } from "./features/updates/app-updates";
 import { EveningLockGate } from "./features/evening-lock/EveningLockGate";
 import { perfProbe } from "./features/development/perf-probe-hooks";
+import {
+  createRageTapHandlers,
+  installProblemAnalytics,
+  recordProblemAnalyticsScreen,
+} from "./features/observability/problemAnalytics";
 
 import "../global.css";
 
@@ -189,6 +194,7 @@ function handleNavigationStateChange(state: NavigationState | undefined): void {
   presentPendingIncomingShare();
   resolvePendingNewTaskPromptLink(state);
   resolvePendingThreadPromptLink(state);
+  recordProblemAnalyticsScreen(state);
   if (!state) return;
   // A launch that opens another route has no Home rows for the splash to wait for.
   if (state.routes[state.index]?.name !== "Home") settleLaunchSplashHomeRows();
@@ -207,6 +213,7 @@ function handleNavigationReady(): void {
 declare const module: { readonly hot?: FoundationHotModule } | undefined;
 
 const appServiceDisposers = [
+  installProblemAnalytics(),
   installUiRuntimeMemoryWarningGc(),
   subscribeComposerDraftModelReconciliation({
     registry: appAtomRegistry,
@@ -297,6 +304,8 @@ export default function App() {
   );
 }
 
+const rageTaps = createRageTapHandlers();
+
 function AppContent() {
   const { themeAppearance } = useAppearancePreferences();
   const navigationTheme = useMobileNavigationTheme();
@@ -317,9 +326,18 @@ function AppContent() {
       <ConnectDeviceApprovalCoordinator />
       <GestureHandlerRootView
         className="flex-1"
-        onTouchStartCapture={perfProbe?.touchStart}
-        onTouchEndCapture={perfProbe?.touchEnd}
-        onTouchCancelCapture={perfProbe?.touchEnd}
+        onTouchStartCapture={(event) => {
+          perfProbe?.touchStart();
+          rageTaps.onTouchStartCapture(event);
+        }}
+        onTouchEndCapture={(event) => {
+          perfProbe?.touchEnd();
+          rageTaps.onTouchEndCapture(event);
+        }}
+        onTouchCancelCapture={() => {
+          perfProbe?.touchEnd();
+          rageTaps.onTouchCancelCapture();
+        }}
       >
         <KeyboardProvider statusBarTranslucent>
           <SafeAreaProvider>

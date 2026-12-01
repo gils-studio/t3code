@@ -1,4 +1,5 @@
 import { createAnalytics, type Analytics, type AnalyticsOptions } from "@gils/analytics";
+export type { KeyValue, QueuePersistence } from "@gils/analytics";
 import type { PropsOf } from "@gils/analytics/plan";
 
 import plan from "./plan.ts";
