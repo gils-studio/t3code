@@ -22,8 +22,9 @@ export const sendProblemAnalytics: ProblemAnalyticsSend = (route, body) =>
 export const layerSender = Layer.effectDiscard(
   Effect.gen(function* () {
     const registry = yield* EnvironmentRegistry;
+    const context = yield* Effect.context<never>();
     const send: ProblemAnalyticsSend = (route, body) =>
-      Effect.runPromise(
+      Effect.runPromiseWith(context)(
         Effect.gen(function* () {
           const entries = yield* SubscriptionRef.get(registry.entries);
           for (const environmentId of entries.keys()) {

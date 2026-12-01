@@ -1,4 +1,4 @@
-import type { RAGE_CLICK_TARGETS } from "./plan";
+import type { RAGE_CLICK_TARGETS } from "./plan.ts";
 
 export type RageClickTarget = (typeof RAGE_CLICK_TARGETS)[number];
 

@@ -116,6 +116,7 @@ import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRout
 import { installAppUpdateChecks } from "./features/updates/app-updates";
 import { EveningLockGate } from "./features/evening-lock/EveningLockGate";
 import { perfProbe } from "./features/development/perf-probe-hooks";
+import { problemAnalytics } from "@t3tools/client-runtime/problem-analytics";
 import {
   createRageTapHandlers,
   installProblemAnalytics,
@@ -272,6 +273,8 @@ function SplashScreenCoordinator() {
     hidden.current = true;
     settleLaunchSplashHomeRows();
     void SplashScreen.hide();
+    // The first screen is usable: start_timing measures app start for problem reports.
+    problemAnalytics()?.interactive();
   }, [isReady, shellCachesRead, homeRowsPending, waitEnded]);
 
   return null;

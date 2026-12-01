@@ -1,4 +1,4 @@
-import { createAnalytics } from "@gils/analytics";
+import { createAnalytics, lintPlan, planJson } from "@gils/analytics";
 import { createMemoryIngest, memoryKeyValue, memoryPersistence } from "@gils/analytics/testing";
 import { analyticsProxy } from "@gils/analytics/worker";
 import * as Cause from "effect/Cause";
@@ -9,6 +9,12 @@ import plan from "./plan.ts";
 import { createRageClickDetector } from "./rageClicks.ts";
 import { methodId, rpcFailureReason } from "./rpcFailure.ts";
 import { batchResult, connectionTransport, type ProblemAnalyticsSend } from "./transport.ts";
+
+describe("plan", () => {
+  it("passes the Gils Analytics plan lint", () => {
+    expect(lintPlan(planJson(plan))).toEqual([]);
+  });
+});
 
 describe("connectionTransport", () => {
   it("keeps a batch when no server took it, drops one the service rejected", () => {

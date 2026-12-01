@@ -12,7 +12,6 @@ export const VOICE_FAILURE_REASONS = [
   "access_denied",
   "error",
 ] as const;
-export const SLOW_SCREENS = ["app_start", "thread", "thread_list"] as const;
 export const RPC_FAILURE_REASONS = ["timeout", "disconnected", "server_error", "rejected"] as const;
 
 export default definePlan({
@@ -36,10 +35,6 @@ export default definePlan({
       stage: p.oneOf(VOICE_FAILURE_STAGES),
       reason: p.oneOf(VOICE_FAILURE_REASONS),
       audio_ms: p.ms("length of the recording"),
-    }),
-    screen_slow: event("A screen took longer than its budget to show", {
-      what: p.oneOf(SLOW_SCREENS),
-      ms: p.ms(),
     }),
     rpc_failed: event("A request the person started on the T3 server failed", {
       method: p.id("WS method name from WS_METHODS in packages/contracts, in snake_case"),

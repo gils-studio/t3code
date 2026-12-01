@@ -48,11 +48,10 @@ export const make = Effect.gen(function* () {
     forward: Effect.fn("ProblemAnalytics.forward")(function* (input) {
       const bearer = yield* token;
       if (bearer === "") return UNAVAILABLE;
-      const request = HttpClientRequest.post(`${url}/v1/analytics/${input.route}`).pipe(
+      return yield* HttpClientRequest.post(`${url}/v1/analytics/${input.route}`).pipe(
         HttpClientRequest.setHeaders({ authorization: `Bearer ${bearer}` }),
-        HttpClientRequest.bodyText(JSON.stringify(input.body), "application/json"),
-      );
-      return yield* httpClient.execute(request).pipe(
+        HttpClientRequest.bodyJson(input.body),
+        Effect.flatMap(httpClient.execute),
         Effect.flatMap((response) =>
           response.json.pipe(
             Effect.orElseSucceed(() => null),
