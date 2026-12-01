@@ -7,12 +7,9 @@ import { setRpcFailureListener } from "./rpcFailure.ts";
 import { sendProblemAnalytics } from "./sender.ts";
 import { connectionTransport } from "./transport.ts";
 
-export { default as problemAnalyticsPlan } from "./plan.ts";
-export * from "./plan.ts";
 export { createRageClickDetector, type RageClickTarget } from "./rageClicks.ts";
-export { layerSender, sendProblemAnalytics } from "./sender.ts";
-export { batchResult, connectionTransport, type ProblemAnalyticsSend } from "./transport.ts";
-export { methodId, rpcFailureReason } from "./rpcFailure.ts";
+export { layerSender } from "./sender.ts";
+export type { ProblemAnalyticsSend } from "./transport.ts";
 
 type ProblemEvents = (typeof plan)["events"];
 export type ProblemAnalytics = Analytics<ProblemEvents>;

@@ -1,6 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- the gils-hosts token sits in the user's home, which Effect's Path does not expose.
 import * as NodeOS from "node:os";
-import type { ProblemAnalyticsForwardInput, ProblemAnalyticsForwardResult } from "@t3tools/contracts";
+import type {
+  ProblemAnalyticsForwardInput,
+  ProblemAnalyticsForwardResult,
+} from "@t3tools/contracts";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -26,7 +29,7 @@ export class ProblemAnalytics extends Context.Service<
   }
 >()("t3/problemAnalytics/ProblemAnalytics") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const httpClient = yield* HttpClient.HttpClient;
@@ -55,7 +58,10 @@ export const make = Effect.gen(function* () {
         Effect.flatMap((response) =>
           response.json.pipe(
             Effect.orElseSucceed(() => null),
-            Effect.map((body): ProblemAnalyticsForwardResult => ({ status: response.status, body })),
+            Effect.map((body): ProblemAnalyticsForwardResult => ({
+              status: response.status,
+              body,
+            })),
           ),
         ),
         Effect.timeout(SEND_TIMEOUT),

@@ -100,7 +100,9 @@ describe("rpcFailureReason", () => {
   it("names how a command failed and skips interruptions", () => {
     expect(rpcFailureReason(Cause.interrupt())).toBeNull();
     expect(
-      rpcFailureReason(Cause.fail(new EnvironmentRpcUnavailableError({ environmentId: "e", message: "gone" }))),
+      rpcFailureReason(
+        Cause.fail(new EnvironmentRpcUnavailableError({ environmentId: "e", message: "gone" })),
+      ),
     ).toBe("disconnected");
     expect(rpcFailureReason(Cause.fail({ _tag: "GitCommandError" }))).toBe("rejected");
     expect(rpcFailureReason(Cause.die(new Error("boom")))).toBe("server_error");

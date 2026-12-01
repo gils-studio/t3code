@@ -48,10 +48,7 @@ import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 import { IsoDateTime, NonNegativeInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { SecretSourceCheckResult } from "./settingsSecretValue.ts";
 import { SecretReference } from "./secretReference.ts";
-import {
-  ProblemAnalyticsForwardInput,
-  ProblemAnalyticsForwardResult,
-} from "./problemAnalytics.ts";
+import { ProblemAnalyticsForwardInput, ProblemAnalyticsForwardResult } from "./problemAnalytics.ts";
 import {
   ProviderAuthCancelInput,
   ProviderAuthCompleteInput,

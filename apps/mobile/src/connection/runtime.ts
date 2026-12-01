@@ -63,9 +63,7 @@ const layerProvidedClientConnection = layerSnapshotLoader.pipe(
 const layerConnection = Layer.mergeAll(
   BackgroundActivity.layerReporter,
   layerProblemAnalyticsSender,
-).pipe(
-  Layer.provideMerge(layerProvidedClientConnection),
-);
+).pipe(Layer.provideMerge(layerProvidedClientConnection));
 
 export const connectionAtomRuntime: Atom.AtomRuntime<
   Layer.Success<ConnectionLayerSource>,

@@ -54,9 +54,7 @@ const layerProvidedClientConnection = layerSnapshotLoader.pipe(
 const layerConnection = Layer.mergeAll(
   BackgroundActivityReporter.layer,
   layerProblemAnalyticsSender,
-).pipe(
-  Layer.provideMerge(layerProvidedClientConnection),
-);
+).pipe(Layer.provideMerge(layerProvidedClientConnection));
 
 /**
  * A guest has no session here. Building the connection would open the page origin's environment

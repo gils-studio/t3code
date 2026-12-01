@@ -4,8 +4,8 @@
 import { definePlan, event, p } from "@gils/analytics/plan";
 
 export const RAGE_CLICK_TARGETS = ["button", "link", "input", "menu", "row", "other"] as const;
-export const VOICE_FAILURE_STAGES = ["upload", "processing", "send"] as const;
-export const VOICE_FAILURE_REASONS = [
+const VOICE_FAILURE_STAGES = ["upload", "processing", "send"] as const;
+const VOICE_FAILURE_REASONS = [
   "stalled",
   "unreachable",
   "rejected",

@@ -4,9 +4,7 @@ import { clickedControl, screenTemplate, watchRageClicks } from "./problemAnalyt
 
 describe("screenTemplate", () => {
   it("names screens by route template, without ids", () => {
-    expect(screenTemplate("/_chat/$environmentId/$threadId")).toBe(
-      "/[environmentId]/[threadId]",
-    );
+    expect(screenTemplate("/_chat/$environmentId/$threadId")).toBe("/[environmentId]/[threadId]");
     expect(screenTemplate("/_chat/settings/about")).toBe("/settings/about");
     expect(screenTemplate("/_chat/")).toBe("/");
     expect(screenTemplate("__root__")).toBeNull();

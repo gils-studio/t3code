@@ -13,7 +13,10 @@ export const setRpcFailureListener = (listener: typeof onRpcFailure) => {
 
 /** `server.getHostResources` → `server.get_host_resources`, the plan's id form. */
 export const methodId = (method: string) =>
-  method.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().slice(0, 48);
+  method
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .slice(0, 48);
 
 export function rpcFailureReason(cause: Cause.Cause<unknown>): RpcFailureReason | null {
   if (Cause.hasInterruptsOnly(cause)) return null;

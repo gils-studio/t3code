@@ -35,7 +35,10 @@ export function clickedControl(
   if (!(target instanceof Element)) return null;
   const kinds: ReadonlyArray<readonly [string, RageClickTarget]> = [
     ["input, textarea, select, [contenteditable='true']", "input"],
-    ["[role='menuitem'], [role='option'], [role='menuitemcheckbox'], [role='menuitemradio']", "menu"],
+    [
+      "[role='menuitem'], [role='option'], [role='menuitemcheckbox'], [role='menuitemradio']",
+      "menu",
+    ],
     ["button, [role='button'], [role='switch'], [role='tab'], summary", "button"],
     ["a[href]", "link"],
     ["[role='row'], [role='listitem'], [role='treeitem'], li", "row"],

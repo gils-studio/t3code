@@ -14,7 +14,10 @@ const isRejected = (status: number) =>
 export function batchResult(result: ProblemAnalyticsForwardResult | null): BatchResult {
   if (result === null || result.status === 0) return { kind: "retry", status: 0 };
   if (result.status >= 200 && result.status < 300) {
-    return { kind: "ok", response: result.body as Extract<BatchResult, { kind: "ok" }>["response"] };
+    return {
+      kind: "ok",
+      response: result.body as Extract<BatchResult, { kind: "ok" }>["response"],
+    };
   }
   return isRejected(result.status)
     ? { kind: "drop", status: result.status }

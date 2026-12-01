@@ -998,7 +998,12 @@ export class VoiceOutbox {
         steers: item.steers === true,
       });
     } catch (error) {
-      this.report({ kind: "failed", stage: "send", reason: "error", audioMs: item.recordedMs ?? 0 });
+      this.report({
+        kind: "failed",
+        stage: "send",
+        reason: "error",
+        audioMs: item.recordedMs ?? 0,
+      });
       await this.persist({
         ...item,
         phase: "failed",
@@ -1222,7 +1227,8 @@ export class VoiceOutbox {
   }
 
   private reportFailed(item: VoiceOutboxItem, reason: "stalled" | "access_denied" | "error"): void {
-    const stage = item.phase === "uploading" || item.phase === "recording" ? "upload" : "processing";
+    const stage =
+      item.phase === "uploading" || item.phase === "recording" ? "upload" : "processing";
     const audioMs =
       item.recordedMs ??
       (item.phase === "recording" ? Math.max(0, this.dependencies.now() - item.createdAt) : 0);
