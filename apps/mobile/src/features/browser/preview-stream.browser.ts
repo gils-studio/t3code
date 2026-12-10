@@ -254,10 +254,11 @@ export function start(configuration: PreviewStreamConfiguration) {
     if (size?.width === next.width && size.height === next.height) return;
     size = next;
     if (interactive) send({ type: "resize", ...next });
-    // A square cap fits rotation and the bars, keyboard and control row coming and going, so
-    // the stream reconnects only when the view outgrows its longest side.
+    // A reconnect is a new viewer that may lose control, so the cap covers the whole screen in
+    // either orientation: bars, keyboard and the control row coming and going never outgrow it.
     const side = Math.round(
-      Math.max(next.width, next.height) * Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO),
+      Math.max(next.width, next.height, window.screen.width, window.screen.height) *
+        Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO),
     );
     if (cap && cap.width >= side && cap.height >= side) return;
     cap = { width: Math.max(side, cap?.width ?? 0), height: Math.max(side, cap?.height ?? 0) };
