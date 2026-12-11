@@ -6,6 +6,7 @@ import "vite-plus/test/config";
 const reactTests = [
   // Fork tests.
   "src/features/voice-input/useVoiceInputController.test.tsx",
+  "src/features/voice-input/useVoiceDraftSend.test.tsx",
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",
   "src/features/threads/ThreadGuestShareSheet.test.tsx",
   "src/features/threads/useSubmitAfterNativeImages.test.tsx",

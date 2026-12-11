@@ -126,6 +126,7 @@ import {
   ComposerVoiceOutbox,
   useDictationAccessibilityFocus,
 } from "../voice-input/ComposerDictationControl";
+import { useVoiceDraftSend } from "../voice-input/useVoiceDraftSend";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import {
@@ -639,17 +640,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onPasteImages: props.onNativePasteImages,
     onSubmit: (followUp) => void handleSend(followUp),
   });
-  const [voiceDraftSubmits, setVoiceDraftSubmits] = useState(0);
-  useVoiceDraftSubmit(composerDraftKey, () => setVoiceDraftSubmits((count) => count + 1));
+  const sendVoiceDraft = useVoiceDraftSend({
+    blocked: isSubmissionLocked || sendBlockedReason !== null,
+    dictating: voiceInput.blocksSubmission,
+    send: () => void handleSend(),
+  });
+  useVoiceDraftSubmit(composerDraftKey, sendVoiceDraft);
   // A new chat answers this itself; here the attachments leave now and wait for their words.
-  useVoiceThreadStart(props.isDraft ? null : composerDraftKey, () =>
-    setVoiceDraftSubmits((count) => count + 1),
-  );
-  const sendVoiceDraft = useEffectEvent(() => void handleSend());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- handleSend must run after the render that sees the transcript in the draft
-  useEffect(() => {
-    if (voiceDraftSubmits > 0) sendVoiceDraft();
-  }, [voiceDraftSubmits]);
+  useVoiceThreadStart(props.isDraft ? null : composerDraftKey, sendVoiceDraft);
 
   const lockedProviderInstanceId = props.canSwitchProvider
     ? undefined
