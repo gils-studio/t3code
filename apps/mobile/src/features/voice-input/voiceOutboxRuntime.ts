@@ -297,6 +297,10 @@ export function holdVoiceThreadMessage(
 export const setVoiceSteering = (item: VoiceOutboxItem, steers: boolean): Promise<void> =>
   voiceOutbox.setSteering(item.id, steers);
 
+/** False once the recording's words have landed where they belong, or it was given up. */
+export const hasVoiceItem = (id: string) =>
+  voiceOutbox.getSnapshot().some((item) => item.id === id);
+
 export const hasPendingVoice = (draftKey: string) =>
   voiceOutbox.pendingDraftItemIds(draftKey).length > 0;
 

@@ -80,6 +80,7 @@ import {
 } from "../../lib/modelOptions";
 import {
   enqueueWithPendingVoice,
+  hasVoiceItem,
   holdVoiceThreadMessage,
   useVoiceOutboxItems,
   type VoiceThreadStart,
@@ -774,8 +775,18 @@ export function NewTaskDraftScreen(props: {
     // Persist locally before clearing or leaving the draft; server setup runs on the thread.
     flow.setSubmitting(true);
     const queued = await settlePromise(async () => {
-      if (voice) return holdVoiceThreadMessage(voice.id, draftKey, draft.text.trim(), message);
-      await enqueueWithPendingVoice(draftKey, message);
+      if (!voice) {
+        await enqueueWithPendingVoice(draftKey, message);
+        return true;
+      }
+      if (await holdVoiceThreadMessage(voice.id, draftKey, draft.text.trim(), message)) return true;
+      // A recording still in the outbox failed or heard nothing: it keeps its own way out.
+      if (hasVoiceItem(voice.id)) return false;
+      // Its words beat the hold into the draft, whose own send this busy screen ignored.
+      const { awaitingVoiceId: _, ...plain } = message;
+      const text = getComposerDraftSnapshot(draftKey).text.trim();
+      if (!text && plain.attachments.length === 0) return false;
+      await enqueueWithPendingVoice(draftKey, { ...plain, text });
       return true;
     });
     flow.setSubmitting(false);
@@ -787,7 +798,6 @@ export function NewTaskDraftScreen(props: {
       );
       return null;
     }
-    // The transcript came first, so it took the usual way through the draft.
     if (!queued.value) return null;
     if (!leaving) {
       promptInputRef.current?.blur();
