@@ -151,7 +151,9 @@ export function createRageTapHandlers() {
         Math.hypot(pageX - start.x, pageY - start.y) <= TAP_MAX_MOVE;
       start = null;
       if (!tap) return;
-      detector.click(target, "other", timestamp);
+      const { width, height } = Dimensions.get("window");
+      const point = width > 0 && height > 0 ? { x: pageX / width, y: pageY / height } : undefined;
+      detector.click(target, "other", timestamp, point);
       clearTimeout(quiet);
       quiet = setTimeout(detector.end, QUIET_MS);
     },

@@ -18,10 +18,16 @@ export default definePlan({
   app: "t3code",
   consentVersion: 1,
   events: {
-    rage_click: event("Three or more clicks or taps on the same control within a second", {
-      target: p.oneOf(RAGE_CLICK_TARGETS),
-      clicks: p.int(3, 50),
-    }),
+    rage_click: event(
+      "Three or more clicks or taps on the same control within a second",
+      {
+        target: p.oneOf(RAGE_CLICK_TARGETS),
+        clicks: p.int(3, 50),
+        x: p.int(0, 9, "where the burst began, in tenths of the screen width from the left"),
+        y: p.int(0, 9, "where the burst began, in tenths of the screen height from the top"),
+      },
+      ["x", "y"],
+    ),
     voice_done: event("A dictation came back as words", {
       ms: p.ms("from the end of the recording to the words"),
       audio_ms: p.ms("length of the recording"),
