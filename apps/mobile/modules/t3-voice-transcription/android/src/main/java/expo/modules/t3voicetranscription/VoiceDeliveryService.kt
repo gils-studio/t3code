@@ -80,67 +80,79 @@ class VoiceDeliveryService : Service() {
       }
     } catch (_: IllegalStateException) {
       // The app went to the background between the start and now; the next foreground retries.
-      stopSelf()
+      stop()
       return START_NOT_STICKY
     }
+    current = this
     if (wakeLock == null) {
       wakeLock =
         getSystemService(PowerManager::class.java)
           .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "t3code:voice-delivery")
           .apply { acquire(MAX_RUN_MS) }
-      handler.postDelayed({ stopSelf() }, MAX_RUN_MS)
+      handler.postDelayed({ stop() }, MAX_RUN_MS)
     }
     // A killed process takes the outbox with it; restarting only the service would help nobody.
     return START_NOT_STICKY
   }
 
   override fun onTimeout(startId: Int, fgsType: Int) {
+    stop()
+  }
+
+  /** Forgotten before it stops, so no update lands on a notification that is going away. */
+  private fun stop() {
+    if (current === this) current = null
     stopSelf()
   }
 
   override fun onDestroy() {
-    running = false
+    if (current === this) current = null
     handler.removeCallbacksAndMessages(null)
     wakeLock?.takeIf { it.isHeld }?.release()
     wakeLock = null
     super.onDestroy()
   }
 
+  /**
+   * show and hide run on the main thread like the service's own callbacks, so [current] always
+   * matches what Android has: a stopped instance can neither be updated nor kept as running.
+   */
   companion object {
-    @Volatile private var running = false
+    private var current: VoiceDeliveryService? = null
     private var jsTaskId: Int? = null
+    private val main = Handler(Looper.getMainLooper())
 
-    /** False when Android refuses, say because the app is already in the background. */
-    fun show(context: Context, title: String, text: String): Boolean {
+    fun show(context: Context, title: String, text: String) {
       keepJsTimersRunning(context)
-      // Starting a foreground service from the background is refused; updating its notification is not.
-      if (running) {
-        context
-          .getSystemService(NotificationManager::class.java)
-          .notify(NOTIFICATION_ID, voiceDeliveryNotification(context, title, text))
-        return true
-      }
-      val intent =
-        Intent(context, VoiceDeliveryService::class.java)
-          .putExtra(EXTRA_TITLE, title)
-          .putExtra(EXTRA_TEXT, text)
-      return try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
-        else context.startService(intent)
-        running = true
-        true
-      } catch (_: IllegalStateException) {
-        false
-      } catch (_: SecurityException) {
-        false
+      main.post {
+        // Starting a foreground service from the background is refused; updating its notification is not.
+        if (current != null) {
+          context
+            .getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION_ID, voiceDeliveryNotification(context, title, text))
+          return@post
+        }
+        val intent =
+          Intent(context, VoiceDeliveryService::class.java)
+            .putExtra(EXTRA_TITLE, title)
+            .putExtra(EXTRA_TEXT, text)
+        try {
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+          else context.startService(intent)
+        } catch (_: IllegalStateException) {
+          // Refused in the background; the outbox shows it again once the app is in the foreground.
+        } catch (_: SecurityException) {}
       }
     }
 
+    /** Stops unconditionally: a service or notification left over from any earlier state goes too. */
     fun hide(context: Context) {
       releaseJsTimers(context)
-      if (!running) return
-      running = false
-      context.stopService(Intent(context, VoiceDeliveryService::class.java))
+      main.post {
+        current = null
+        context.stopService(Intent(context, VoiceDeliveryService::class.java))
+        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+      }
     }
 
     /**

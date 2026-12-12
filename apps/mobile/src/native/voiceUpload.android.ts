@@ -12,7 +12,7 @@ type VoiceUploadModule = {
     path: string,
   ): void;
   // Missing in native builds from before the delivery service.
-  showDelivery?(title: string, text: string): boolean;
+  showDelivery?(title: string, text: string): void;
   hideDelivery?(): void;
 };
 
