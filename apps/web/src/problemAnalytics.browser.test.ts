@@ -26,13 +26,16 @@ describe("rage clicks", () => {
     const reports: unknown[] = [];
     const stop = watchRageClicks(document, (rage) => reports.push(rage));
     const save = document.getElementById("save") as HTMLButtonElement;
-    for (let index = 0; index < 4; index += 1) save.click();
+    const at = { clientX: window.innerWidth * 0.25, clientY: window.innerHeight * 0.75 };
+    for (let index = 0; index < 4; index += 1) {
+      save.dispatchEvent(new MouseEvent("click", { bubbles: true, ...at }));
+    }
     document.dispatchEvent(new Event("visibilitychange"));
     expect(reports).toEqual([]);
     Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
     document.dispatchEvent(new Event("visibilitychange"));
     delete (document as { visibilityState?: unknown }).visibilityState;
-    expect(reports).toEqual([{ target: "button", clicks: 4 }]);
+    expect(reports).toEqual([{ target: "button", clicks: 4, x: 2, y: 7 }]);
     stop();
   });
 });

@@ -1,6 +1,7 @@
 import {
   createRageClickDetector,
   startProblemAnalytics,
+  type RageClick,
   type RageClickTarget,
 } from "@t3tools/client-runtime/problem-analytics";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -51,16 +52,18 @@ export function clickedControl(
 }
 
 /** Rage clicks anywhere on the page: a burst on one control is reported once it goes quiet. */
-export function watchRageClicks(
-  root: Document,
-  report: (rage: { readonly target: RageClickTarget; readonly clicks: number }) => void,
-): () => void {
+export function watchRageClicks(root: Document, report: (rage: RageClick) => void): () => void {
   const detector = createRageClickDetector(report);
   let quiet: ReturnType<typeof setTimeout> | undefined;
   const onClick = (event: MouseEvent) => {
     const clicked = clickedControl(event.target);
     if (clicked === null) return;
-    detector.click(clicked.control, clicked.target, event.timeStamp);
+    const view = root.defaultView;
+    const point =
+      view === null || view.innerWidth === 0 || view.innerHeight === 0
+        ? undefined
+        : { x: event.clientX / view.innerWidth, y: event.clientY / view.innerHeight };
+    detector.click(clicked.control, clicked.target, event.timeStamp, point);
     clearTimeout(quiet);
     quiet = setTimeout(detector.end, QUIET_MS);
   };

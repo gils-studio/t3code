@@ -74,10 +74,11 @@ describe("createRageClickDetector", () => {
     const reports: unknown[] = [];
     const detector = createRageClickDetector((rage) => reports.push(rage));
     const save = {};
-    for (const at of [0, 300, 600, 900]) detector.click(save, "button", at);
+    detector.click(save, "button", 0, { x: 0.94, y: 0.07 });
+    for (const at of [300, 600, 900]) detector.click(save, "button", at, { x: 0.5, y: 0.5 });
     expect(reports).toEqual([]);
     detector.flush(2_000);
-    expect(reports).toEqual([{ target: "button", clicks: 4 }]);
+    expect(reports).toEqual([{ target: "button", clicks: 4, x: 9, y: 0 }]);
   });
 
   it("ignores slow clicks, double clicks and clicks spread over controls", () => {

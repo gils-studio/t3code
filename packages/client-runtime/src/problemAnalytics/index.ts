@@ -7,7 +7,7 @@ import { setRpcFailureListener } from "./rpcFailure.ts";
 import { sendProblemAnalytics } from "./sender.ts";
 import { connectionTransport } from "./transport.ts";
 
-export { createRageClickDetector, type RageClickTarget } from "./rageClicks.ts";
+export { createRageClickDetector, type RageClick, type RageClickTarget } from "./rageClicks.ts";
 export { layerSender } from "./sender.ts";
 export type { ProblemAnalyticsSend } from "./transport.ts";
 
