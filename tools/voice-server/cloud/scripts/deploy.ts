@@ -41,6 +41,8 @@ if (head !== remote)
   );
 
 try {
+  // Its own package outside the workspace: a fresh checkout has no node_modules here.
+  run("pnpm install --frozen-lockfile");
   run("pnpm check");
   run("pnpm exec wrangler deploy");
 } catch (error) {
