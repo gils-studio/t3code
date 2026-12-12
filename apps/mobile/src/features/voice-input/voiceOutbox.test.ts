@@ -19,6 +19,7 @@ function harness(
     readonly speaker?: string;
     readonly steersActiveTurn?: VoiceHandoffTarget["steersActiveTurn"];
     readonly now?: () => number;
+    readonly awayMsSince?: (since: number) => number;
     readonly availableEnvironments?: () => ReadonlyArray<string>;
   } = {},
 ) {
@@ -85,6 +86,7 @@ function harness(
     language: () => "de",
     speaker: () => options.speaker,
     now: () => options.now?.() ?? sequence,
+    ...(options.awayMsSince ? { awayMsSince: options.awayMsSince } : {}),
     reportOutcome: (outcome) => void outcomes.push(outcome),
   });
   let draftText = "typed";
@@ -1116,6 +1118,18 @@ describe("VoiceOutbox outcomes for problem analytics", () => {
     await h.outbox.poll();
     expect(h.outcomes).toEqual([
       { kind: "done", ms: 30_000, audioMs: 4_000, slow: true, handedOver: false },
+    ]);
+  });
+
+  it("does not call words slow that were picked up once the app came back", async () => {
+    let clock = 0;
+    const h = harness({ now: () => clock, awayMsSince: (since) => (since === 5_000 ? 25_000 : 0) });
+    await record(h, (at) => (clock = at));
+    h.jobs.set("voice-1", h.done("hallo"));
+    clock = 35_000;
+    await h.outbox.poll();
+    expect(h.outcomes).toEqual([
+      { kind: "done", ms: 30_000, audioMs: 4_000, slow: false, handedOver: false },
     ]);
   });
 

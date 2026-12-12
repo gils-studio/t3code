@@ -257,6 +257,8 @@ export type VoiceOutboxDependencies = {
   readonly language: () => string;
   readonly speaker: () => string | undefined;
   readonly now: () => number;
+  /** How long the app was in the background or closed since then; nobody waited meanwhile. */
+  readonly awayMsSince?: (since: number) => number;
   readonly reportOutcome?: (outcome: VoiceOutcome) => void;
 };
 
@@ -1256,15 +1258,20 @@ export class VoiceOutbox {
     this.report({ kind: "failed", stage, reason, audioMs });
   }
 
-  /** The words reached their place; `ms` counts from the end of the recording. */
+  /**
+   * The words reached their place; `ms` counts from the end of the recording. Words picked up
+   * once the app is back are not slow: only time in the foreground counts for `slow`.
+   */
   private reportDone(item: VoiceOutboxItem): void {
     const audioMs = item.recordedMs ?? 0;
-    const ms = Math.max(0, this.dependencies.now() - (item.createdAt + audioMs));
+    const recordedAt = item.createdAt + audioMs;
+    const ms = Math.max(0, this.dependencies.now() - recordedAt);
+    const waitedMs = ms - (this.dependencies.awayMsSince?.(recordedAt) ?? 0);
     this.report({
       kind: "done",
       ms,
       audioMs,
-      slow: ms > SLOW_BASE_MS + audioMs,
+      slow: waitedMs > SLOW_BASE_MS + audioMs,
       handedOver: isRelayed(item) || (item.triedEnvironmentIds?.length ?? 0) > 1,
     });
   }

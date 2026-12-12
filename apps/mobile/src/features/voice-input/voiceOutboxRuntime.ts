@@ -51,6 +51,7 @@ import {
   type VoiceAccessAnswer,
   type VoiceServers,
 } from "./voiceAccess";
+import { appAwayMsSince } from "./appAwayClock";
 import {
   createVoiceServerClient,
   readCloudExpiry,
@@ -192,6 +193,7 @@ export const voiceOutbox = new VoiceOutbox({
   language: deviceLanguage,
   speaker: currentMessageAuthorName,
   now: Date.now,
+  awayMsSince: appAwayMsSince,
   reportOutcome: reportVoiceOutcome,
 });
 
