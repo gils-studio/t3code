@@ -23,13 +23,29 @@ export type RecordingSilenceNotice =
   | { readonly kind: "switched"; readonly from: SilentInput; readonly missingSeconds: number }
   | { readonly kind: "recovered"; readonly missingSeconds: number };
 
+const INFO_NOTICE_MS = 10_000;
+
 let notice: RecordingSilenceNotice | null = null;
+let expiry: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 let acknowledge: () => void = () => {};
 
 function setNotice(next: RecordingSilenceNotice | null): void {
+  clearTimeout(expiry);
+  expiry = undefined;
   notice = next;
+  if (AppState.currentState === "active") expireInfoNotice();
   for (const listener of listeners) listener();
+}
+
+/** A recovery notice leaves after a while on screen, so it stops covering the header; a warning stays. */
+function expireInfoNotice(): void {
+  const current = notice;
+  if (!current || current.kind === "silent" || expiry !== undefined) return;
+  expiry = setTimeout(() => {
+    expiry = undefined;
+    if (notice === current) setNotice(null);
+  }, INFO_NOTICE_MS);
 }
 
 export function subscribeRecordingSilence(listener: () => void): () => void {
@@ -197,7 +213,12 @@ export function createRecordingSilenceWatch(
     showNotification(next);
   });
   const appState = AppState.addEventListener("change", (state) => {
-    if (state === "active") native.hideRecordingSilenceNotice();
+    if (state === "active") {
+      expireInfoNotice();
+      return native.hideRecordingSilenceNotice();
+    }
+    // An alert raised on screen still reaches a user who leaves the app before reading it.
+    if (watching && notice?.kind === "silent") showNotification(notice);
   });
   const unsubscribe = session.subscribe(sync);
 
