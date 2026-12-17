@@ -141,6 +141,15 @@ export function createRecordingSilenceWatch(
   let recording = false;
   let watching = false;
 
+  // A safety net: a recorder the watch cannot take must not break the dictation.
+  const watch = (recorder: object) => {
+    try {
+      return native.watchRecordingSilence(recorder);
+    } catch {
+      return false;
+    }
+  };
+
   const showNotification = (current: RecordingSilenceNotice) => {
     if (AppState.currentState === "active") return native.hideRecordingSilenceNotice();
     const { title, text } = describeRecordingSilence(current);
@@ -154,7 +163,7 @@ export function createRecordingSilenceWatch(
     if (now) {
       setNotice(null);
       native.hideRecordingSilenceNotice();
-      watching = latest !== null && native.watchRecordingSilence(latest);
+      watching = latest !== null && watch(latest);
       return;
     }
     if (!watching) return;
