@@ -857,6 +857,10 @@ export class VoiceInputController {
   }
 
   private setState(state: VoiceInputState): void {
+    // A session that ended is released only afterwards; a start right away waits for it.
+    if ((state.phase === "idle" || state.phase === "error") && this.sessionToken) {
+      this.sessionToken.abandoned = true;
+    }
     this.state = state;
     this.dependencies.onStateChange(state);
   }

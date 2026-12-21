@@ -33,7 +33,7 @@ import type { VoiceComposerPresentation } from "./voiceInputPresentation";
 import { VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 import { voiceLiveTail } from "./voiceLivePreview";
 import { VoiceItemStatus } from "./VoiceMessageStatus";
-import { useVoiceLiveText, useVoiceOutboxItems } from "./voiceOutboxRuntime";
+import { useShownVoiceOutboxItems, useVoiceLiveText } from "./voiceOutboxRuntime";
 import { isSentVoiceItem } from "./voiceThreadMessages";
 
 const DICTATION_TIMING = {
@@ -445,7 +445,7 @@ export function ComposerVoiceOutbox(props: {
   /** A new chat shows its sent recording as the chat's first message instead. */
   readonly isNewChat?: boolean;
 }) {
-  const items = useVoiceOutboxItems().filter(
+  const items = useShownVoiceOutboxItems().filter(
     (item) =>
       item.ownerKey === props.ownerKey &&
       item.phase !== "recording" &&
@@ -482,8 +482,12 @@ export function ComposerDictationStatus(props: {
   readonly elapsedSeconds: number;
   readonly phase: VoiceInputPhase;
   readonly presentation: VoiceComposerPresentation;
+  /** Ends a paused dictation so its text can be edited. */
+  readonly onEdit?: () => void;
 }) {
-  const recording = props.phase === "recording";
+  const gt = useGT();
+  const paused = props.presentation.trailingAction === "resume";
+  const recording = props.phase === "recording" && !paused;
   const waveformStyle = useAnimatedStyle(() => ({
     opacity: withTiming(recording ? 1 : 0, DICTATION_TIMING),
   }));
@@ -492,13 +496,18 @@ export function ComposerDictationStatus(props: {
   }));
 
   if (!props.presentation.statusLabel || props.presentation.statusKind === "error") return null;
+  const onEdit = paused ? props.onEdit : undefined;
   return (
     <View className="relative h-11 min-w-0 flex-1 justify-center">
-      <View
+      <Pressable
         accessible
         accessibilityLabel={props.presentation.statusLabel}
-        accessibilityLiveRegion={props.phase === "recording" ? "none" : "polite"}
-        className="h-11"
+        accessibilityHint={onEdit ? gt`Ends the dictation so you can edit the text` : undefined}
+        accessibilityRole={onEdit ? "button" : "text"}
+        accessibilityLiveRegion={recording ? "none" : "polite"}
+        className={cn("h-11", onEdit && "active:opacity-70")}
+        disabled={!onEdit}
+        onPress={onEdit}
       >
         <Animated.View
           className="absolute inset-0 min-w-0 flex-row items-center gap-2 px-1"
@@ -512,7 +521,7 @@ export function ComposerDictationStatus(props: {
             {props.presentation.statusLabel}
           </Text>
         </Animated.View>
-      </View>
+      </Pressable>
     </View>
   );
 }
@@ -527,7 +536,7 @@ export function ComposerDictationCancelAction(props: {
   return (
     <VoiceActionButton
       size={props.size}
-      accessibilityLabel={gt`Cancel dictation`}
+      accessibilityLabel={gt`Discard dictation`}
       icon="xmark"
       onPress={props.onCancel}
     />
@@ -549,9 +558,51 @@ export function ComposerDictationPrimaryAction({
   readonly onCancel: () => void;
   /** Sends the recording straight to the thread; the checkmark then only fills the draft. */
   readonly onSend?: () => void;
+  readonly onPause?: () => void;
+  readonly onResume?: () => void;
 }) {
   const gt = useGT();
-  if (props.presentation.trailingAction === "confirm") {
+  const trailing = props.presentation.trailingAction;
+  if ((trailing === "pause" || trailing === "resume") && props.onPause && props.onResume) {
+    const ready = props.presentation.confirmationEnabled;
+    return (
+      <>
+        {trailing === "pause" ? (
+          <VoiceActionButton
+            ref={ref}
+            size={props.size}
+            accessibilityLabel={ready ? gt`Pause dictation` : gt`Preparing voice input`}
+            disabled={!ready}
+            icon="pause"
+            loading={!ready}
+            onPress={props.onPause}
+          />
+        ) : (
+          <DictationResumeButton ref={ref} size={props.size} onPress={props.onResume} />
+        )}
+        {props.onSend ? (
+          <VoiceActionButton
+            size={props.size}
+            accessibilityLabel={gt`Send voice message`}
+            disabled={!ready}
+            icon="arrow.up"
+            onPress={props.onSend}
+            variant="primary"
+          />
+        ) : (
+          <VoiceActionButton
+            size={props.size}
+            accessibilityLabel={gt`Finish dictation`}
+            disabled={!ready}
+            icon="checkmark"
+            onPress={props.onConfirm}
+            variant="primary"
+          />
+        )}
+      </>
+    );
+  }
+  if (trailing === "confirm" || trailing === "pause" || trailing === "resume") {
     const onSend = props.onSend;
     const showsSend = onSend !== undefined && props.presentation.confirmationEnabled;
     return (
@@ -584,6 +635,44 @@ export function ComposerDictationPrimaryAction({
   }
 
   return <ComposerDictationStartAction ref={ref} {...props} />;
+}
+
+/** Red-tinted like the recording dot: tapping it records again. */
+function DictationResumeButton({
+  ref,
+  ...props
+}: {
+  readonly ref?: Ref<ViewInstance>;
+  readonly size?: "regular" | "large";
+  readonly onPress: () => void;
+}) {
+  const gt = useGT();
+  const { scale } = useAndroidControlSizing();
+  const height = Math.round((props.size === "large" ? 40 : 32) * scale);
+  return (
+    <Pressable
+      ref={ref}
+      accessibilityLabel={gt`Resume dictation`}
+      accessibilityRole="button"
+      className="h-[44px] shrink-0 items-center justify-center px-1.5 active:opacity-70"
+      onPress={props.onPress}
+    >
+      <View
+        className="flex-row items-center gap-1.5 rounded-full bg-danger px-3"
+        style={{ height }}
+      >
+        <SymbolView
+          name="mic"
+          size={Math.round(15 * scale)}
+          tintColorClassName="accent-danger-foreground"
+          type="monochrome"
+        />
+        <Text className="font-t3-medium text-sm text-danger-foreground">
+          {gt({ context: "button, continue a paused dictation" })`Resume`}
+        </Text>
+      </View>
+    </Pressable>
+  );
 }
 
 export function ComposerDictationStartAction({

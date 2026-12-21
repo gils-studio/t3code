@@ -26,7 +26,12 @@ export function ScheduledTaskPromptField(props: {
   const gt = useGT();
   const m = useMessages();
   const voice = props.voiceInput;
-  const presentation = resolveVoiceComposerPresentation(voice.state, voice.elapsedSeconds, m);
+  const presentation = resolveVoiceComposerPresentation(
+    voice.state,
+    voice.elapsedSeconds,
+    m,
+    voice.paused,
+  );
   const showsDictation = presentation.statusKind === "active";
   const showsIdleTrigger = voice.isAvailable && !showsDictation;
   const {
@@ -63,23 +68,24 @@ export function ScheduledTaskPromptField(props: {
             isAvailable={voice.isAvailable}
             disabled={props.disabled}
             onStart={voice.start}
-            onCancel={voice.cancel}
+            onCancel={voice.dismissError}
           />
         ) : null}
       </View>
       <ComposerDictationError
         error={voice.state.phase === "error" ? voice.state.error : null}
-        onDismiss={voice.cancel}
+        onDismiss={voice.dismissError}
       />
       {showsDictation ? (
         <ComposerDictationToolbar showsDictation onShown={focusFinish} onHidden={focusStart}>
           <View className="h-11 flex-row items-center">
-            <ComposerDictationCancelAction presentation={presentation} onCancel={voice.cancel} />
+            <ComposerDictationCancelAction presentation={presentation} onCancel={voice.discard} />
             <ComposerDictationStatus
               audioLevels={voice.audioLevels}
               elapsedSeconds={voice.elapsedSeconds}
               phase={voice.state.phase}
               presentation={presentation}
+              onEdit={voice.finish}
             />
             <ComposerDictationPrimaryAction
               ref={dictationFinishRef}
@@ -88,8 +94,10 @@ export function ScheduledTaskPromptField(props: {
               isAvailable={voice.isAvailable}
               disabled={props.disabled}
               onStart={voice.start}
-              onConfirm={voice.stop}
-              onCancel={voice.cancel}
+              onConfirm={voice.finish}
+              onCancel={voice.dismissError}
+              onPause={voice.pause}
+              onResume={voice.resume}
             />
           </View>
         </ComposerDictationToolbar>

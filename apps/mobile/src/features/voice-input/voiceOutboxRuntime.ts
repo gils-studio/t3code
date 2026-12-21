@@ -79,7 +79,64 @@ const clients = new Map<string, { readonly url: string; readonly voiceClient: Vo
 let started = false;
 let deliveryKey: string | null = null;
 const serverListeners = new Set<() => void>();
-const draftSubmitListeners = new Set<(ownerKey: string) => void>();
+const draftSubmitListeners = new Map<string, Set<() => void>>();
+/** Drafts asked to send while no composer of theirs was open; the next one to open sends. */
+const pendingDraftSends = new Set<string>();
+
+function submitDraftOf(ownerKey: string): boolean {
+  const listeners = draftSubmitListeners.get(ownerKey);
+  if (!listeners?.size) return false;
+  for (const listener of listeners) listener();
+  return true;
+}
+
+/** Sends this draft from its composer, now or as soon as the composer opens. */
+export function requestVoiceDraftSend(ownerKey: string): void {
+  if (!submitDraftOf(ownerKey)) pendingDraftSends.add(ownerKey);
+}
+
+/** A composer of this draft is open, so a send needs no screen change. */
+export const canSendVoiceDraftNow = (ownerKey: string) =>
+  (draftSubmitListeners.get(ownerKey)?.size ?? 0) > 0;
+
+/**
+ * Words of a discarded dictation, held back from the draft while its undo is offered. A recording
+ * that finishes meanwhile leaves its words here; one dropped for good never reaches the draft.
+ */
+const parkedFills = new Map<string, string | null>();
+const droppedFills = new Set<string>();
+const parkingListeners = new Set<() => void>();
+let parkingVersion = 0;
+
+function parkingChanged(): void {
+  parkingVersion += 1;
+  for (const listener of parkingListeners) listener();
+}
+
+export function parkVoiceFills(ids: Iterable<string>): void {
+  for (const id of ids) if (!parkedFills.has(id)) parkedFills.set(id, null);
+  parkingChanged();
+}
+
+export const isVoiceFillParked = (id: string) => parkedFills.has(id);
+
+export async function releaseVoiceFills(ownerKey: string, ids: Iterable<string>): Promise<void> {
+  for (const id of ids) {
+    const text = parkedFills.get(id);
+    parkedFills.delete(id);
+    parkingChanged();
+    if (text) await placeDraftText(ownerKey, id, text);
+  }
+}
+
+export function dropVoiceFills(ids: Iterable<string>): void {
+  for (const id of ids) {
+    parkedFills.delete(id);
+    droppedFills.add(id);
+    void voiceOutbox.discard(id);
+  }
+  parkingChanged();
+}
 
 /** The language a dictation is transcribed in, which also decides how its words are spaced. */
 export function voiceDraftLanguage(): string {
@@ -98,6 +155,11 @@ const markerFillListeners = new Set<(ownerKey: string, fill: VoiceMarkerFill) =>
  * draft hears of a filled marker, so its cursor keeps its place in the text that moved.
  */
 async function placeDraftText(ownerKey: string, id: string, text: string): Promise<void> {
+  if (droppedFills.has(id)) return;
+  if (parkedFills.has(id)) {
+    parkedFills.set(id, text);
+    return;
+  }
   await flushComposerDrafts();
   const current = getComposerDraftSnapshot(ownerKey).text;
   const fill = fillVoiceMarker(current, id, text);
@@ -181,9 +243,7 @@ export const voiceOutbox = new VoiceOutbox({
     if (id !== null) await lookUpVoiceAccess(EnvironmentId.make(id));
   },
   placeDraft: placeDraftText,
-  submitDraft: (ownerKey) => {
-    for (const listener of draftSubmitListeners) listener(ownerKey);
-  },
+  submitDraft: (ownerKey) => void submitDraftOf(ownerKey),
   startThread: (ownerKey, id, previewText) => {
     const start = voiceThreadStartOf({ id, previewText });
     for (const listener of threadStartListeners) listener(ownerKey, start);
@@ -262,6 +322,34 @@ export function chooseVoiceEnvironment(threadEnvironmentId: string | null): stri
 export const useVoiceOutboxItems = () =>
   useSyncExternalStore(voiceOutbox.subscribe, voiceOutbox.getSnapshot);
 
+const subscribeOutboxAndParking = (listener: () => void) => {
+  const unsubscribe = voiceOutbox.subscribe(listener);
+  parkingListeners.add(listener);
+  return () => {
+    unsubscribe();
+    parkingListeners.delete(listener);
+  };
+};
+let shownItems: {
+  readonly items: ReadonlyArray<VoiceOutboxItem>;
+  readonly version: number;
+  readonly shown: ReadonlyArray<VoiceOutboxItem>;
+} | null = null;
+
+/** The outbox without the recordings of a discarded dictation whose undo is still offered. */
+export const useShownVoiceOutboxItems = () =>
+  useSyncExternalStore(subscribeOutboxAndParking, () => {
+    const items = voiceOutbox.getSnapshot();
+    if (shownItems?.items !== items || shownItems.version !== parkingVersion) {
+      shownItems = {
+        items,
+        version: parkingVersion,
+        shown: items.filter((item) => !parkedFills.has(item.id)),
+      };
+    }
+    return shownItems.shown;
+  });
+
 /** Only the status of this recording renders again when its progress moves. */
 export const useVoiceProgress = (id: string) =>
   useSyncExternalStore(voiceOutbox.subscribeProgress, () => voiceOutbox.getProgress(id));
@@ -280,11 +368,15 @@ export function useVoiceDraftSubmit(ownerKey: string, onSubmit: () => void): voi
   const submit = useEffectEvent(onSubmit);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the outbox, which lives outside React
   useEffect(() => {
-    const listener = (key: string) => {
-      if (key === ownerKey) submit();
+    const listener = () => submit();
+    const listeners = draftSubmitListeners.get(ownerKey) ?? new Set();
+    draftSubmitListeners.set(ownerKey, listeners);
+    listeners.add(listener);
+    if (pendingDraftSends.delete(ownerKey)) listener();
+    return () => {
+      listeners.delete(listener);
+      if (listeners.size === 0) draftSubmitListeners.delete(ownerKey);
     };
-    draftSubmitListeners.add(listener);
-    return () => void draftSubmitListeners.delete(listener);
   }, [ownerKey]);
 }
 
@@ -359,14 +451,45 @@ export const setVoiceSteering = (item: VoiceOutboxItem, steers: boolean): Promis
 export const hasVoiceItem = (id: string) =>
   voiceOutbox.getSnapshot().some((item) => item.id === id);
 
-export const hasPendingVoice = (draftKey: string) =>
-  voiceOutbox.pendingDraftItemIds(draftKey).length > 0;
+/** A discarded dictation's recordings wait only for their undo, not to be sent. */
+const pendingDraftIds = (draftKey: string) =>
+  voiceOutbox.pendingDraftItemIds(draftKey).filter((id) => !parkedFills.has(id));
+
+export const hasPendingVoice = (draftKey: string) => pendingDraftIds(draftKey).length > 0;
 
 /** Whether dictations into this draft are still on their way: sending then waits for them. */
 export const usePendingVoice = (draftKey: string) =>
   useSyncExternalStore(voiceOutbox.subscribe, () =>
-    voiceOutbox.getSnapshot().some((item) => isPendingDraftItem(item, draftKey)),
+    voiceOutbox
+      .getSnapshot()
+      .some((item) => isPendingDraftItem(item, draftKey) && !parkedFills.has(item.id)),
   );
+
+const subscribeOutboxAndProgress = (listener: () => void) => {
+  const unsubscribeItems = voiceOutbox.subscribe(listener);
+  const unsubscribeProgress = voiceOutbox.subscribeProgress(listener);
+  return () => {
+    unsubscribeItems();
+    unsubscribeProgress();
+  };
+};
+
+/**
+ * How far the slowest of this draft's dictations on their way has come, in steps of 2 %, so a
+ * render needs a visible change; null when none is on its way.
+ */
+export const useDraftVoiceProgress = (draftKey: string | null) =>
+  useSyncExternalStore(subscribeOutboxAndProgress, () => {
+    if (draftKey === null) return null;
+    const ids = pendingDraftIds(draftKey);
+    if (ids.length === 0) return null;
+    let least = 1;
+    for (const id of ids) {
+      const progress = voiceOutbox.getProgress(id);
+      least = Math.min(least, progress && "fraction" in progress ? progress.fraction : 0);
+    }
+    return Math.round(least * 50) / 50;
+  });
 
 /**
  * A message sent while dictations are still transcribing waits for all their words, in the order
@@ -381,7 +504,7 @@ export async function enqueueWithPendingVoice(
   // An earlier dictation landing in the draft meanwhile is read again with the draft.
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const typed = attempt === 0 ? message.text : getComposerDraftSnapshot(draftKey).text.trim();
-    const pending = voiceOutbox.pendingDraftItemIds(draftKey);
+    const pending = pendingDraftIds(draftKey);
     if (pending.length < 2) {
       return enqueueWithOnePendingVoice(draftKey, { ...message, text: typed }, options);
     }
@@ -411,7 +534,7 @@ async function enqueueWithOnePendingVoice(
   message: QueuedThreadMessage,
   options: { readonly serviceMaySend?: boolean },
 ): Promise<boolean> {
-  const voiceId = voiceOutbox.pendingDraftItemIds(draftKey).at(-1) ?? null;
+  const voiceId = pendingDraftIds(draftKey).at(-1) ?? null;
   if (voiceId === null) {
     // A message of only dictations whose words reached the draft after it was built.
     const built = removeVoiceMarkers(message.text).trim();
@@ -618,6 +741,8 @@ export function startVoiceOutbox(): void {
     voiceOutbox.setForeground(state === "active");
     if (state === "active") syncVoiceDelivery(true);
   });
+  // A reload keeps the native side running: a delivery left from the last run must go.
+  syncVoiceDelivery(true);
   void readVoiceServers()
     .then(async (stored) => {
       legacyEnvironmentId = stored.legacyEnvironmentId;

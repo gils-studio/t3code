@@ -13,17 +13,16 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import com.facebook.react.bridge.Arguments
-import com.facebook.react.bridge.ReactContext
-import com.facebook.react.bridge.UiThreadUtil
-import com.facebook.react.jstasks.HeadlessJsTaskConfig
-import com.facebook.react.jstasks.HeadlessJsTaskContext
 import expo.modules.kotlin.modules.ModuleDefinitionBuilder
 
 private const val CHANNEL_ID = "voice-delivery"
 private const val NOTIFICATION_ID = 0x7600
 private const val EXTRA_TITLE = "title"
 private const val EXTRA_TEXT = "text"
+private const val EXTRA_PROCESS = "process"
+
+/** Tells a start from this process apart from one Android redelivers into a new process. */
+private val PROCESS_TOKEN = java.util.UUID.randomUUID().toString()
 
 /** Registered in voiceUpload.android.ts; it only waits, its job is keeping JS timers running. */
 private const val JS_TASK_KEY = "T3VoiceDelivery"
@@ -98,7 +97,20 @@ class VoiceDeliveryService : Service() {
       stop()
       return START_NOT_STICKY
     }
-    current = this
+    // A process that died before this start ran makes Android start it again in a new process,
+    // where no outbox runs to ever hide it. Android requires the startForeground above even then.
+    if (intent?.getStringExtra(EXTRA_PROCESS) != PROCESS_TOKEN) {
+      // By its id, so a start this process sent meanwhile keeps the service.
+      stopSelf(startId)
+    } else {
+      current = this
+      holdWhileDelivering()
+    }
+    // A killed process takes the outbox with it; restarting only the service would help nobody.
+    return START_NOT_STICKY
+  }
+
+  private fun holdWhileDelivering() {
     if (wakeLock == null) {
       wakeLock =
         getSystemService(PowerManager::class.java)
@@ -106,8 +118,6 @@ class VoiceDeliveryService : Service() {
           .apply { acquire(MAX_RUN_MS) }
       handler.postDelayed({ stop() }, MAX_RUN_MS)
     }
-    // A killed process takes the outbox with it; restarting only the service would help nobody.
-    return START_NOT_STICKY
   }
 
   override fun onTimeout(startId: Int, fgsType: Int) {
@@ -134,11 +144,13 @@ class VoiceDeliveryService : Service() {
    */
   companion object {
     private var current: VoiceDeliveryService? = null
-    private var jsTaskId: Int? = null
+
+    /** The outbox polls with timers, so without this a held message waits until the app is opened. */
+    private val jsTimers = JsTimerHold(JS_TASK_KEY, MAX_RUN_MS)
     private val main = Handler(Looper.getMainLooper())
 
     fun show(context: Context, title: String, text: String) {
-      keepJsTimersRunning(context)
+      jsTimers.hold(context)
       main.post {
         // Starting a foreground service from the background is refused; updating its notification is not.
         if (current != null) {
@@ -151,6 +163,7 @@ class VoiceDeliveryService : Service() {
           Intent(context, VoiceDeliveryService::class.java)
             .putExtra(EXTRA_TITLE, title)
             .putExtra(EXTRA_TEXT, text)
+            .putExtra(EXTRA_PROCESS, PROCESS_TOKEN)
         try {
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(intent)
@@ -165,44 +178,11 @@ class VoiceDeliveryService : Service() {
 
     /** Stops unconditionally: a service or notification left over from any earlier state goes too. */
     fun hide(context: Context) {
-      releaseJsTimers(context)
+      jsTimers.release(context)
       main.post {
         current = null
         context.stopService(Intent(context, VoiceDeliveryService::class.java))
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
-      }
-    }
-
-    /**
-     * React Native stops JS timers once the app is paused, unless a headless JS task runs. The
-     * outbox polls with timers, so without this a held message waits until the app is opened.
-     */
-    private fun keepJsTimersRunning(context: Context) {
-      val reactContext = context as? ReactContext ?: return
-      UiThreadUtil.runOnUiThread {
-        val tasks = HeadlessJsTaskContext.getInstance(reactContext)
-        if (jsTaskId?.let(tasks::isTaskRunning) == true) return@runOnUiThread
-        jsTaskId =
-          try {
-            tasks.startTask(
-              HeadlessJsTaskConfig(
-                JS_TASK_KEY,
-                Arguments.createMap(),
-                MAX_RUN_MS,
-                isAllowedInForeground = true
-              )
-            )
-          } catch (_: RuntimeException) {
-            null
-          }
-      }
-    }
-
-    private fun releaseJsTimers(context: Context) {
-      val reactContext = context as? ReactContext ?: return
-      UiThreadUtil.runOnUiThread {
-        jsTaskId?.let(HeadlessJsTaskContext.getInstance(reactContext)::finishTask)
-        jsTaskId = null
       }
     }
   }

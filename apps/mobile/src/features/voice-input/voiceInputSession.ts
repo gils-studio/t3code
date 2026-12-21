@@ -10,6 +10,12 @@ import {
 } from "@t3tools/client-runtime/voice-input";
 
 import { m } from "../../i18n/messages";
+import {
+  NO_DICTATION,
+  VoiceDictation,
+  type VoiceDictationFields,
+  type VoiceDictationPlan,
+} from "./voiceDictation";
 import { normalizeVoiceInputDecibels, VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 
 const VOICE_METERING_INTERVAL_MS = 80;
@@ -34,7 +40,7 @@ export type VoiceInputSnapshot = {
   readonly label: string | null;
   readonly elapsedSeconds: number;
   readonly focusedOwners: ReadonlySet<string>;
-};
+} & VoiceDictationFields;
 
 export type VoiceRecordingSample = {
   readonly durationMillis: number;
@@ -84,7 +90,9 @@ export class VoiceInputSession {
     label: null,
     elapsedSeconds: 0,
     focusedOwners: new Set(),
+    ...NO_DICTATION,
   };
+  readonly dictation: VoiceDictation;
   private readonly listeners = new Set<() => void>();
   private audioLevels = SILENT_LEVELS;
   private releaseKeepAwake: (() => void) | null = null;
@@ -103,6 +111,15 @@ export class VoiceInputSession {
         return draft?.text === this.startText ? draft : null;
       },
       commitDraft: (text, selection) => this.target?.commitDraft(text, selection),
+    });
+    this.dictation = new VoiceDictation({
+      controller: this.controller,
+      target: () => this.target,
+      startPiece: (target) => this.startPiece(target),
+      restoreTarget: (target) => {
+        this.target = target;
+      },
+      publish: () => this.publish({ ...this.snapshot, ownerKey: this.ownerKey, label: this.label }),
     });
   }
 
@@ -137,22 +154,33 @@ export class VoiceInputSession {
     this.publish({ ...this.snapshot, focusedOwners });
   }
 
+  /** Stops whatever this owner dictates, without an undo: its draft is going away. */
   cancel(ownerKey: string | null): void {
-    if (ownerKey !== null && this.ownerKey === ownerKey) this.controller.cancel();
+    if (ownerKey === null || this.ownerKey !== ownerKey) return;
+    this.controller.cancel();
+    this.dictation.end();
   }
 
   retry(): Promise<void> {
     return this.target ? this.start(this.target) : Promise.resolve();
   }
 
-  start(target: VoiceInputTarget): Promise<void> {
+  /** Starts a recording; with a plan it is the first piece of a dictation that can pause. */
+  start(target: VoiceInputTarget, plan?: VoiceDictationPlan): Promise<void> {
     if (voiceInputBlocksSubmission(this.controller.currentState)) return Promise.resolve();
+    if (plan || this.dictation.running) return this.dictation.start(target, plan);
+    this.dictation.settleDiscarded();
+    return this.startPiece(target);
+  }
+
+  private startPiece(target: VoiceInputTarget): Promise<void> {
     this.target = target;
     this.startText = target.readDraft()?.text ?? null;
     return this.controller.start();
   }
 
   dispose(): void {
+    this.dictation.settleDiscarded();
     this.controller.dispose();
     this.stopRecordingActivity();
     this.listeners.clear();
@@ -160,6 +188,7 @@ export class VoiceInputSession {
 
   private handleStateChange(state: VoiceInputState): void {
     const previousPhase = this.snapshot.state.phase;
+    this.dictation.phaseChanged(previousPhase, state.phase, this.snapshot.elapsedSeconds);
     let elapsedSeconds = this.snapshot.elapsedSeconds;
     if (state.phase !== previousPhase) {
       if (previousPhase === "recording") this.stopRecordingActivity();
@@ -178,6 +207,7 @@ export class VoiceInputSession {
     if (state.phase === "recording" && previousPhase !== "recording") {
       this.startRecordingActivity();
     }
+    this.dictation.settled(state.phase);
   }
 
   private startRecordingActivity(): void {
@@ -218,7 +248,10 @@ export class VoiceInputSession {
   }
 
   private publish(snapshot: VoiceInputSnapshot): void {
-    this.snapshot = snapshot;
+    this.snapshot = {
+      ...snapshot,
+      ...this.dictation.fields(snapshot.state.phase, snapshot.elapsedSeconds),
+    };
     for (const listener of this.listeners) listener();
   }
 }

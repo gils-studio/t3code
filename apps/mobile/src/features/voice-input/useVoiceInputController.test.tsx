@@ -11,7 +11,7 @@ vi.mock("@react-navigation/native", () => ({
 }));
 // The fork's voice outbox pulls in the connection runtime; this test records without a voice server.
 vi.mock("./voiceOutboxRuntime", () => ({
-  voiceOutbox: { createHandoff: () => null },
+  voiceOutbox: { createHandoff: () => null, getSnapshot: () => [] },
   subscribeVoiceMarkerFills: () => () => {},
   voiceDraftLanguage: () => "en",
 }));
