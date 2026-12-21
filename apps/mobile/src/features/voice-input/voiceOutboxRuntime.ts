@@ -618,6 +618,8 @@ export function startVoiceOutbox(): void {
     voiceOutbox.setForeground(state === "active");
     if (state === "active") syncVoiceDelivery(true);
   });
+  // A reload keeps the native side running: a delivery left from the last run must go.
+  syncVoiceDelivery(true);
   void readVoiceServers()
     .then(async (stored) => {
       legacyEnvironmentId = stored.legacyEnvironmentId;
