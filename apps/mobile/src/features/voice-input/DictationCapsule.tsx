@@ -41,6 +41,8 @@ const IOS_BOTTOM_CHROME_CLEARANCE = 64;
 const DISMISS_SIZE = 60;
 const DISMISS_REACH = 70;
 const CAPTION_WIDTH = 218;
+/** Room for a caption of up to three lines, centred on the capsule. */
+const CAPTION_HEIGHT = 128;
 const SNAP_TIMING = {
   duration: 260,
   easing: Easing.out(Easing.cubic),
@@ -366,7 +368,11 @@ function DictationCapsule() {
                 onRight ? "items-end pr-2" : "items-start pl-2",
               )}
               style={[
-                { width: CAPTION_WIDTH, top: 0, height: CAPSULE_HEIGHT },
+                {
+                  width: CAPTION_WIDTH,
+                  top: (CAPSULE_HEIGHT - CAPTION_HEIGHT) / 2,
+                  height: CAPTION_HEIGHT,
+                },
                 onRight ? { right: "100%" } : { left: "100%" },
               ]}
             >
@@ -375,7 +381,7 @@ function DictationCapsule() {
                 entering={ENTERING}
                 className="rounded-2xl bg-foreground px-3 py-2 shadow-md shadow-black/20"
               >
-                <AppText textRole="footnote" className="text-screen">
+                <AppText textRole="footnote" className="text-screen" numberOfLines={3}>
                   {caption.text}
                 </AppText>
               </Animated.View>
