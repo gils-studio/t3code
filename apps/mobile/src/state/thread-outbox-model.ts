@@ -118,6 +118,8 @@ export interface QueuedThreadMessage {
   readonly creation?: QueuedThreadCreation;
   /** Not delivered until the transcript of this recording has replaced the text. */
   readonly awaitingVoiceId?: string;
+  /** Its recording stopped short of words, so the chat holds no slot for a reply. Never stored. */
+  readonly voiceStopped?: boolean;
   readonly createdAt: string;
 }
 
