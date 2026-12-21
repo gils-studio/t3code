@@ -291,6 +291,7 @@ import { VoiceMessageStatus } from "../voice-input/VoiceMessageStatus";
 import { VoiceMessageWaveform } from "../voice-input/VoiceMessageWaveform";
 import { withoutVoicePlaceholder } from "../voice-input/voiceThreadMessages";
 import { VoiceTranscriptReveal } from "../voice-input/VoiceTranscriptReveal";
+import { FeedGlideRow, FRESH_ROWS_FADE_IN, useFeedGlide } from "./thread-feed-glide";
 import {
   appendGuestPendingMessages,
   appendPendingThreadMessages,
@@ -2539,7 +2540,7 @@ function renderFeedEntry(
       );
     }
     if (isUser) {
-      const enterAnimated = isFreshTimestamp(message.createdAt);
+      const enterAnimated = FRESH_ROWS_FADE_IN && isFreshTimestamp(message.createdAt);
       const foldRowId = presentation.attribution === "agent" ? `agent:${message.id}` : null;
       // A linked environment's agent sent it from a thread there.
       const senderRef =
@@ -2912,7 +2913,7 @@ function renderFeedEntry(
       return null;
     }
 
-    const enterAnimated = isFreshTimestamp(message.createdAt);
+    const enterAnimated = FRESH_ROWS_FADE_IN && isFreshTimestamp(message.createdAt);
     return (
       <Animated.View
         className={cn(
@@ -4132,6 +4133,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // the committed list holds the target row with end maintenance off.
   const { jumpToMessageId } = props;
   const jumpReady = !!jumpToMessageId && loadedListKey === feedThreadKey;
+  const glide = useFeedGlide(Platform.OS === "android" && !settling && !jumpReady && !reduceMotion);
   if (jumpReady && revealedMessageId !== jumpToMessageId) {
     setInteractionState((current) => ({ ...current, revealedMessageId: jumpToMessageId }));
   }
@@ -4586,6 +4588,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   ]);
 
   const renderItem = (info: { item: GroupedThreadFeedRow; index: number }) => (
+    <FeedGlideRow lag={glide.lag}>{renderFeedRow(info)}</FeedGlideRow>
+  );
+  const renderFeedRow = (info: { item: GroupedThreadFeedRow; index: number }) => (
     <DisclosureRow
       key={info.item.id}
       itemKey={info.item.id}
@@ -4720,6 +4725,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           {/* oxlint-disable-next-line t3code/require-registered-list-scroll -- ThreadFeedScrollView is passed through the iOS-only spread below; the prop rejects undefined. */}
           <KeyboardAwareLegendList
             ref={attachList}
+            refScrollView={glide.scrollRef}
             dataKey={feedThreadKey}
             style={settling ? { flex: 1, opacity: 0 } : { flex: 1 }}
             // RN 0.81+ drops inset-area touches (facebook/react-native#54123), making blank post-send space unscrollable.
@@ -4814,7 +4820,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               props.statusLines?.length ||
               gapSeamsByRow.has(null) ||
               props.footer ? (
-                <>
+                <FeedGlideRow lag={glide.lag}>
                   {gapControls(null)}
                   {props.pendingHandoff ? (
                     <ThreadHandoffDivider
@@ -4829,7 +4835,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                     <ThreadStatusLine key={line.key} line={line} iconColor={iconSubtleColor} />
                   ))}
                   {props.footer}
-                </>
+                </FeedGlideRow>
               ) : null
             }
             contentContainerStyle={{

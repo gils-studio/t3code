@@ -196,6 +196,7 @@
   },
   "reanimated": {
     "staticFeatureFlags": {
+      "ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS": true,
       "DISABLE_COMMIT_PAUSING_MECHANISM": true,
       "ENABLE_SHARED_ELEMENT_TRANSITIONS": false
     }
