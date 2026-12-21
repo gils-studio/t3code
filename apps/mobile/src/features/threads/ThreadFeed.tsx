@@ -290,6 +290,7 @@ import {
 import { VoiceMessageStatus } from "../voice-input/VoiceMessageStatus";
 import { VoiceMessageWaveform } from "../voice-input/VoiceMessageWaveform";
 import { withoutVoicePlaceholder } from "../voice-input/voiceThreadMessages";
+import { VoiceTranscriptReveal } from "../voice-input/VoiceTranscriptReveal";
 import {
   appendGuestPendingMessages,
   appendPendingThreadMessages,
@@ -2668,7 +2669,7 @@ function renderFeedEntry(
                   ? null
                   : hasReviewCommentContext
                     ? { width: props.reviewCommentBubbleWidth }
-                    : hasWideBlock || foldExpanded
+                    : hasWideBlock || foldExpanded || showsWaveform
                       ? { width: props.duoColumns ? "85%" : props.userBubbleMaxWidth }
                       : null),
               }}
@@ -2774,7 +2775,7 @@ function renderFeedEntry(
                       })}
                     </View>
                   ) : null}
-                  {bubbleText.trim().length > 0 ? (
+                  <VoiceTranscriptReveal hasWords={bubbleText.trim().length > 0}>
                     <MarkdownImageAvailableWidthContext
                       value={props.userBubbleMaxWidth - USER_BUBBLE_HORIZONTAL_PADDING * 2}
                     >
@@ -2798,13 +2799,21 @@ function renderFeedEntry(
                         />
                       </CollapsibleUserMessageBody>
                     </MarkdownImageAvailableWidthContext>
-                  ) : null}
+                  </VoiceTranscriptReveal>
                 </View>
               ) : null}
             </View>
           ) : null}
           {bubbleBodyVisible ? (
-            <View className="mt-1 flex-row items-center justify-end gap-1 pr-0.5">
+            <View
+              className="mt-1 min-h-7 flex-row items-center justify-end gap-1 pr-0.5"
+              // The voice status spans the message it stands under.
+              style={
+                awaitingVoice
+                  ? { width: props.duoColumns ? "85%" : props.userBubbleMaxWidth }
+                  : undefined
+              }
+            >
               {foldRowId !== null && senderRef ? (
                 <OpenSenderThreadButton
                   environmentId={senderRef.environmentId}
@@ -2843,7 +2852,11 @@ function renderFeedEntry(
                 </Text>
               ) : null}
               {entry.pendingMessage?.awaitingVoiceId && !entry.acknowledged ? (
-                <VoiceMessageStatus offersQueue voiceId={entry.pendingMessage.awaitingVoiceId} />
+                <VoiceMessageStatus
+                  fill
+                  offersQueue
+                  voiceId={entry.pendingMessage.awaitingVoiceId}
+                />
               ) : (
                 <Text className="font-t3-medium text-xs tabular-nums text-foreground-secondary">
                   {entry.pendingMessage &&

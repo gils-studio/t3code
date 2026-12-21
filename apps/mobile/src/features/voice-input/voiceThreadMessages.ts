@@ -4,6 +4,7 @@ import { msg, part, plural } from "gt-react-native";
 import { m, type MessageResolver } from "../../i18n/messages";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import {
+  failedEarlierOf,
   isInFlight,
   needsPhone,
   PHONE_SEND_FAILED,
@@ -131,12 +132,9 @@ export function voiceItemLabel(item: VoiceOutboxItem, resolve: MessageResolver =
 }
 
 export type VoiceProgressDisplay = {
-  /**
-   * Where the one bar stands on the whole way, upload then transcription; null once the
-   * recording settled. A step it cannot measure holds the bar where that step starts.
-   */
-  readonly fraction: number | null;
-  /** "42%" of the step that runs, for screen readers and while nothing else is measured. */
+  /** Still on its way: upload, transcription or delivery. */
+  readonly inFlight: boolean;
+  /** "42%" of the upload while it runs. */
   readonly percent: string | null;
   /** "8 s left" while the transcription estimate runs. */
   readonly remaining: string | null;
@@ -144,34 +142,24 @@ export type VoiceProgressDisplay = {
   readonly notice: string | null;
 };
 
-const NO_PROGRESS: VoiceProgressDisplay = {
-  fraction: null,
+const SETTLED: VoiceProgressDisplay = {
+  inFlight: false,
   percent: null,
   remaining: null,
   notice: null,
 };
 
-/** The upload's part of the bar; cloud uploads take a moment, transcription the rest. */
-const UPLOAD_SHARE = 0.2;
-
-/** Where the bar starts for a step before that step reports anything. */
-function stepStart(item: VoiceOutboxItem): number {
-  if (item.phase === "uploading") return 0;
-  return item.remoteStatus === "sending" ? 1 : UPLOAD_SHARE;
-}
-
 /**
- * Each report fills the share of the bar that belongs to the step it measures: the upload's
- * bytes, or the transcription estimate. A report from another step (the poll lags a step behind)
- * leaves the bar at the start of the current one; the view never moves it backwards.
+ * The figure of the step that runs: the upload's percent, or the transcription estimate. A
+ * report from another step (the poll lags a step behind) shows nothing rather than a stale one.
  */
 export function voiceProgressDisplay(
   item: VoiceOutboxItem,
   progress: VoiceItemProgress | null,
   resolve: MessageResolver = m,
 ): VoiceProgressDisplay {
-  if (!isInFlight(item)) return NO_PROGRESS;
-  const held = { ...NO_PROGRESS, fraction: stepStart(item) };
+  if (!isInFlight(item)) return SETTLED;
+  const held = { ...SETTLED, inFlight: true };
   if (!progress) return held;
   // The recording is safe either way; this only says why nothing moves.
   if (progress.stage === "unreachable") {
@@ -191,10 +179,9 @@ export function voiceProgressDisplay(
               ),
     };
   }
-  const percent = resolve(msg`${{ percent: Math.floor(progress.fraction * 100) }}%`);
   if (progress.stage === "uploading") {
     return item.phase === "uploading"
-      ? { ...held, fraction: UPLOAD_SHARE * progress.fraction, percent }
+      ? { ...held, percent: resolve(msg`${{ percent: Math.floor(progress.fraction * 100) }}%`) }
       : held;
   }
   if (item.phase !== "processing" || item.remoteStatus !== "transcribing") return held;
@@ -205,12 +192,7 @@ export function voiceProgressDisplay(
       : seconds < 60
         ? resolve(msg`${{ seconds }} s left`)
         : resolve(msg`${{ minutes: Math.ceil(seconds / 60) }} min left`);
-  return {
-    ...held,
-    fraction: UPLOAD_SHARE + (1 - UPLOAD_SHARE) * progress.fraction,
-    percent,
-    remaining,
-  };
+  return { ...held, remaining };
 }
 
 export type ThreadVoiceStatus = "uploading" | "transcribing" | "failed";
@@ -269,6 +251,10 @@ export function voiceQueueItems(
   );
 }
 
+/** Nothing is on its way to the agent: no words came, or an earlier recording it carries failed. */
+const voiceStopped = (item: VoiceOutboxItem, items: ReadonlyArray<VoiceOutboxItem>) =>
+  !isInFlight(item) || failedEarlierOf(item, items).length > 0;
+
 /** The service delivers plain recordings itself, so they get a chat row without an outbox entry. */
 export function withVoiceMessages(
   queuedMessages: ReadonlyArray<QueuedThreadMessage>,
@@ -283,13 +269,16 @@ export function withVoiceMessages(
   const inQueue = new Set(
     voiceQueueItems(items, thread.threadKey, thread.agentBusy).map((item) => item.id),
   );
+  // The words go out under the recording's id, so from then on that message is the row.
+  const sent = new Set<string>(queuedMessages.map((message) => message.messageId));
   const rows = items
     .filter(
       (item) =>
         item.ownerKey === thread.threadKey &&
         isSentVoiceItem(item) &&
         item.heldMessage === undefined &&
-        !inQueue.has(item.id),
+        !inQueue.has(item.id) &&
+        !sent.has(item.id),
     )
     .map((item): QueuedThreadMessage => ({
       environmentId: thread.environmentId,
@@ -299,12 +288,21 @@ export function withVoiceMessages(
       text: voiceItemText(item),
       attachments: [],
       awaitingVoiceId: item.id,
+      ...(voiceStopped(item, items) ? { voiceStopped: true } : {}),
       createdAt: new Date(item.createdAt).toISOString(),
     }));
-  const kept = queuedMessages.filter(
-    (message) => message.awaitingVoiceId === undefined || !inQueue.has(message.awaitingVoiceId),
-  );
-  return rows.length === 0 && kept.length === queuedMessages.length
-    ? queuedMessages
-    : [...kept, ...rows];
+  let changed = rows.length > 0;
+  const kept = queuedMessages.flatMap((message): ReadonlyArray<QueuedThreadMessage> => {
+    const voiceId = message.awaitingVoiceId;
+    if (voiceId === undefined) return [message];
+    if (inQueue.has(voiceId)) {
+      changed = true;
+      return [];
+    }
+    const item = items.find((candidate) => candidate.id === voiceId);
+    if (item === undefined || !voiceStopped(item, items)) return [message];
+    changed = true;
+    return [{ ...message, voiceStopped: true }];
+  });
+  return changed ? [...kept, ...rows] : queuedMessages;
 }

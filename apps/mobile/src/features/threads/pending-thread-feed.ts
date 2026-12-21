@@ -212,6 +212,7 @@ export function createPendingTurnAppender() {
       last.message.role !== "user" ||
       last.pendingMessage === undefined ||
       last.pendingMessage.creation !== undefined ||
+      last.pendingMessage.voiceStopped === true ||
       isCompactionCommandMessage(last.message) ||
       feed.some(
         (entry) =>

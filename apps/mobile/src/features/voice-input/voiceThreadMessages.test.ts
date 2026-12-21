@@ -2,6 +2,10 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
+import {
+  appendPendingThreadMessages,
+  createPendingTurnAppender,
+} from "../threads/pending-thread-feed";
 import type { VoiceOutboxItem } from "./voiceOutbox";
 import {
   newChatVoiceItem,
@@ -89,6 +93,33 @@ describe("voice messages of a thread", () => {
     expect(withVoiceMessages([], items, thread(true))).toHaveLength(1);
   });
 
+  it("hands its row to the message once the words go out, never showing both", () => {
+    const sent = { messageId: "voice-1", text: "the words" } as QueuedThreadMessage;
+    const queued = [sent];
+    expect(withVoiceMessages(queued, [item({ remoteStatus: "sending" })], thread(false))).toBe(
+      queued,
+    );
+  });
+
+  it("holds no reply slot under a recording nothing goes out for", () => {
+    const pendingTurn = createPendingTurnAppender();
+    const turnRows = (queued: ReadonlyArray<QueuedThreadMessage>) =>
+      pendingTurn(appendPendingThreadMessages([], [], queued), { zen: false })
+        .slice(1)
+        .map((row) => row.type);
+    const rows = (items: ReadonlyArray<VoiceOutboxItem>, kept: QueuedThreadMessage[] = []) =>
+      turnRows(withVoiceMessages(kept, items, thread(false)));
+    expect(rows([item({})])).toEqual(["pending-fold", "thinking"]);
+    expect(rows([item({ phase: "no-speech" })])).toEqual([]);
+    expect(rows([item({ phase: "failed" })])).toEqual([]);
+    const carrier = item({ id: "voice-2", mode: "draft", heldMessage });
+    const queued = [{ ...held, awaitingVoiceId: "voice-2", text: "typed", attachments: [] }];
+    expect(rows([carrier], queued)).toEqual(["pending-fold", "thinking"]);
+    expect(
+      rows([carrier, item({ mode: "draft", phase: "failed", joinedTo: "voice-2" })], queued),
+    ).toEqual([]);
+  });
+
   it("leaves a dictation that returns to the composer alone", () => {
     const items = [item({ mode: "draft" }), item({ id: "voice-2", phase: "recording" })];
     expect(withVoiceMessages([], items, thread(false))).toEqual([]);
@@ -164,38 +195,32 @@ describe("the progress of a recording", () => {
       audioSeconds: 40,
     }) as const;
 
-  it("runs one bar through the upload and then the transcription", () => {
+  it("shows the upload's percent, then the time the transcription still needs", () => {
     const uploading = voiceProgressDisplay(item({ phase: "uploading", remoteStatus: null }), {
       stage: "uploading",
       fraction: 0.42,
     });
-    expect(uploading).toMatchObject({ percent: "42%", remaining: null, notice: null });
-    const transcribed = voiceProgressDisplay(item({}), transcribing(5));
-    expect(transcribed).toMatchObject({ percent: "63%", remaining: "5 s left", notice: null });
-    expect(uploading.fraction).toBeGreaterThan(0);
-    expect(transcribed.fraction).toBeGreaterThan(uploading.fraction ?? 1);
-    expect(transcribed.fraction).toBeLessThan(1);
+    expect(uploading).toEqual({ inFlight: true, percent: "42%", remaining: null, notice: null });
+    expect(voiceProgressDisplay(item({}), transcribing(5))).toEqual({
+      inFlight: true,
+      percent: null,
+      remaining: "5 s left",
+      notice: null,
+    });
     expect(voiceProgressDisplay(item({}), transcribing(130)).remaining).toBe("3 min left");
     expect(voiceProgressDisplay(item({}), transcribing(0)).remaining).toBeNull();
   });
 
-  it("holds the bar where the step starts while that step reports nothing", () => {
-    const start = (
-      it: Parameters<typeof item>[0],
-      progress: Parameters<typeof voiceProgressDisplay>[1],
-    ) => voiceProgressDisplay(item(it), progress);
-    const uploadStart = start({ phase: "uploading", remoteStatus: null }, null);
-    const transcriptionStart = start({ remoteStatus: "queued" }, transcribing(5));
-    expect(uploadStart).toEqual({ fraction: 0, percent: null, remaining: null, notice: null });
-    expect(start({}, null)).toEqual(transcriptionStart);
-    // A late upload report never pulls a transcription back to the upload's share.
-    expect(start({}, { stage: "uploading", fraction: 1 })).toEqual(transcriptionStart);
-    expect(transcriptionStart.fraction).toBeGreaterThan(0);
-    expect(start({ remoteStatus: "sending" }, null).fraction).toBe(1);
+  it("shows no figure from a step that already ended", () => {
+    const quiet = { inFlight: true, percent: null, remaining: null, notice: null };
+    expect(voiceProgressDisplay(item({}), null)).toEqual(quiet);
+    // The poll lags a step behind: a late upload report says nothing about the transcription.
+    expect(voiceProgressDisplay(item({}), { stage: "uploading", fraction: 1 })).toEqual(quiet);
+    expect(voiceProgressDisplay(item({ remoteStatus: "sending" }), transcribing(5))).toEqual(quiet);
   });
 
-  it("shows no bar once the recording settled", () => {
-    const none = { fraction: null, percent: null, remaining: null, notice: null };
+  it("shows nothing in flight once the recording settled", () => {
+    const none = { inFlight: false, percent: null, remaining: null, notice: null };
     expect(voiceProgressDisplay(item({ phase: "failed" }), transcribing(5))).toEqual(none);
     expect(voiceProgressDisplay(item({ phase: "no-speech" }), null)).toEqual(none);
   });
