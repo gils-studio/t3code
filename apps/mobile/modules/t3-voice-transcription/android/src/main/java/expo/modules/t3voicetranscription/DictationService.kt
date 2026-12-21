@@ -37,10 +37,6 @@ internal const val DICTATION_EVENT = "onDictationAction"
 private const val JS_TASK_KEY = "T3Dictation"
 private const val JS_TASK_MS = 60 * 60_000L
 
-/** Patched in patches/expo-audio@58.0.12.patch to drop its own notification on request. */
-private const val EXPO_RECORDING_SERVICE = "expo.modules.audio.service.AudioRecordingService"
-private const val EXPO_RECORDING_ACTION = "expo.modules.audio.action."
-
 internal class DictationLabels : Record {
   @Field val channel: String = "Dictation"
 
@@ -155,10 +151,9 @@ class DictationService : Service() {
 
   private fun start() {
     starting = false
-    val type = enterForeground(state ?: lastShown ?: DictationState())
-    if (type != null && state != null) {
+    val entered = enterForeground(state ?: lastShown ?: DictationState())
+    if (entered && state != null) {
       current = this
-      if (type != ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) shareMicrophone(this, held = true)
       showOverlayIfAway(this)
     } else {
       // Hidden while it was starting, or started again by Android in a new process.
@@ -166,20 +161,16 @@ class DictationService : Service() {
     }
   }
 
-  /**
-   * startForegroundService obliges this call; a stop before it would crash the app. Returns the
-   * service type it holds, null when Android refused both.
-   */
-  private fun enterForeground(shown: DictationState): Int? {
+  /** startForegroundService obliges this call; a stop before it would crash the app. */
+  private fun enterForeground(shown: DictationState): Boolean {
     val notification = dictationNotification(this, shown)
-    val microphone = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
       startForeground(NOTIFICATION_ID, notification)
-      return microphone
+      return true
     }
     return try {
-      startForeground(NOTIFICATION_ID, notification, microphone)
-      microphone
+      startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+      true
     } catch (_: SecurityException) {
       // The microphone was not granted while in use; keep the promise without holding it.
       try {
@@ -188,9 +179,9 @@ class DictationService : Service() {
           notification,
           ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         )
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        true
       } catch (_: RuntimeException) {
-        null
+        false
       }
     }
   }
@@ -201,7 +192,6 @@ class DictationService : Service() {
 
   override fun onDestroy() {
     if (current === this) current = null
-    shareMicrophone(this, held = false)
     overlay?.dismiss()
     overlay = null
     super.onDestroy()
@@ -218,7 +208,6 @@ class DictationService : Service() {
     private var lastShown: DictationState? = null
     private var overlay: DictationOverlay? = null
     private var appVisible = true
-    private var holdsMicrophone = false
     private var listener: ((String) -> Unit)? = null
     private val jsTimers = JsTimerHold(JS_TASK_KEY, JS_TASK_MS)
     private val main = Handler(Looper.getMainLooper())
@@ -263,8 +252,6 @@ class DictationService : Service() {
         // A service still starting stops itself once it is in the foreground.
         if (current != null) {
           current = null
-          // Still in the foreground here, so Android lets it start expo-audio's service.
-          shareMicrophone(context, held = false)
           context.stopService(Intent(context, DictationService::class.java))
         }
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
@@ -292,19 +279,6 @@ class DictationService : Service() {
       val window = overlay ?: DictationOverlay(context.applicationContext) { dispatch(it) }
       overlay = window
       window.render(shown)
-    }
-
-    /**
-     * expo-audio shows its own "Recording audio" notification for every recording; while this
-     * service holds the microphone, the dictation notification stands in for it.
-     */
-    private fun shareMicrophone(context: Context, held: Boolean) {
-      if (holdsMicrophone == held) return
-      holdsMicrophone = held
-      val action = if (held) "YIELD_FOREGROUND" else "RECLAIM_FOREGROUND"
-      val intent = Intent(EXPO_RECORDING_ACTION + action)
-      intent.setClassName(context, EXPO_RECORDING_SERVICE)
-      runCatching { context.startService(intent) }
     }
 
     private fun canRecord(context: Context) =
