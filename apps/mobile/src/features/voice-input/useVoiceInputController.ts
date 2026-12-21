@@ -13,6 +13,10 @@ import { createVoiceInputTarget } from "./voiceInputSession";
 import { CLOUD_VOICE_ID } from "./voiceAccess";
 import {
   chooseVoiceEnvironment,
+  dropVoiceFills,
+  parkVoiceFills,
+  releaseVoiceFills,
+  requestVoiceDraftSend,
   subscribeVoiceMarkerFills,
   voiceDraftLanguage,
   voiceOutbox,
@@ -27,6 +31,12 @@ function shiftedPosition(position: number, fill: VoiceMarkerFill): number {
 }
 
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
+
+const voiceItemIdsOf = (ownerKey: string) =>
+  voiceOutbox
+    .getSnapshot()
+    .filter((item) => item.ownerKey === ownerKey)
+    .map((item) => item.id);
 
 /** Lets a composer use the voice server. Its text lives in the composer draft under ownerKey. */
 export type VoiceServerTarget = {
@@ -96,95 +106,120 @@ export function useVoiceInputController(input: {
     const captured = latestInput.current;
     if (!captured.ownerKey || captured.disabled) return;
     const { ownerKey, serverTarget } = captured;
-    // Where the dictation started is where its words go, even if they take a while.
-    const startDraft = {
-      ownerKey,
-      text: captured.readDraftMessage() ?? "",
-      selection: captured.selection,
-    };
-    const placeMarker = (marker: string) => {
-      const text = captured.readDraftMessage();
-      if (text === null) return;
-      const result = resolveTranscriptCommit(
-        startDraft,
-        { ...startDraft, text },
-        marker,
-        voiceDraftLanguage(),
-      );
-      if (result.kind !== "commit") return;
-      captured.onChangeDraftMessage(result.text);
+    const draftBefore = captured.readDraftMessage() ?? "";
+    const idsBefore = new Set(voiceItemIdsOf(ownerKey));
+    // Where the dictation's next words go: after the last piece, following text that moves.
+    let cursor = captured.selection;
+    const setDraft = (text: string, selection: ComposerEditorSelection) => {
+      cursor = selection;
+      captured.onChangeDraftMessage(text);
       if (mounted.current && latestInput.current.ownerKey === ownerKey) {
-        latestInput.current.onChangeSelection(result.selection);
+        latestInput.current.onChangeSelection(selection);
       }
     };
-    const environmentId = serverTarget
-      ? chooseVoiceEnvironment(String(serverTarget.environmentId))
-      : null;
-    // Only the service's own environment can receive a message from it; another host transcribes
-    // into the draft and the phone sends. The cloud keeps the thread: the phone sends its words.
-    const viaCloud = environmentId === CLOUD_VOICE_ID;
-    const threadId =
-      serverTarget && (viaCloud || environmentId === String(serverTarget.environmentId))
-        ? serverTarget.threadId
+    const unsubscribeFills = subscribeVoiceMarkerFills((key, fill) => {
+      if (key !== ownerKey) return;
+      cursor = {
+        start: shiftedPosition(cursor.start, fill),
+        end: shiftedPosition(cursor.end, fill),
+      };
+    });
+    const currentServerTarget = () => {
+      const latest = latestInput.current;
+      return latest.ownerKey === ownerKey ? latest.serverTarget : serverTarget;
+    };
+    const nextPiece = () => {
+      // Where the piece started is where its words go, even if they take a while.
+      const startDraft = { ownerKey, text: captured.readDraftMessage() ?? "", selection: cursor };
+      const placeMarker = (marker: string) => {
+        const text = captured.readDraftMessage();
+        if (text === null) return;
+        const result = resolveTranscriptCommit(
+          startDraft,
+          { ...startDraft, text },
+          marker,
+          voiceDraftLanguage(),
+        );
+        if (result.kind === "commit") setDraft(result.text, result.selection);
+      };
+      const environmentId = serverTarget
+        ? chooseVoiceEnvironment(String(serverTarget.environmentId))
         : null;
-    const handoff =
-      environmentId !== null && serverTarget
-        ? voiceOutbox.createHandoff({
-            ownerKey,
-            environmentId,
-            ...(viaCloud ? { threadEnvironmentId: String(serverTarget.environmentId) } : {}),
-            threadId,
-            sendsThroughDraft: serverTarget.sendsThroughDraft,
-            readDraftText: () => captured.readDraftMessage() ?? "",
-            clearDraftText: serverTarget.clearDraftText,
-            // A composer that cannot send text (a queued message being edited) saves its draft
-            // as it is, so it gets the words appended instead of a marker.
-            ...(serverTarget.canSendText ? { placeMarker } : {}),
-            steersActiveTurn: () => {
-              const latest = latestInput.current;
-              const current = latest.ownerKey === ownerKey ? latest.serverTarget : serverTarget;
-              return current?.steersActiveTurn() ?? false;
-            },
-          })
-        : null;
-    void session.start({
-      ...createVoiceInputTarget(
-        captured.ownerKey,
-        captured.readDraftMessage,
-        (text, selection) => {
-          captured.onChangeDraftMessage(text);
-          if (mounted.current && latestInput.current.ownerKey === captured.ownerKey) {
-            latestInput.current.onChangeSelection(selection);
-          }
-        },
-        captured.selection,
-      ),
-      label: captured.label,
-      handoff,
-      ...(captured.href ? { href: captured.href } : {}),
-      canSend: () => {
-        const latest = latestInput.current;
-        const current = latest.ownerKey === ownerKey ? latest.serverTarget : serverTarget;
-        return handoff !== null && current?.canSendText === true;
+      // Only the service's own environment can receive a message from it; another host transcribes
+      // into the draft and the phone sends. The cloud keeps the thread: the phone sends its words.
+      const viaCloud = environmentId === CLOUD_VOICE_ID;
+      const threadId =
+        serverTarget && (viaCloud || environmentId === String(serverTarget.environmentId))
+          ? serverTarget.threadId
+          : null;
+      const handoff =
+        environmentId !== null && serverTarget
+          ? voiceOutbox.createHandoff({
+              ownerKey,
+              environmentId,
+              ...(viaCloud ? { threadEnvironmentId: String(serverTarget.environmentId) } : {}),
+              threadId,
+              sendsThroughDraft: serverTarget.sendsThroughDraft,
+              readDraftText: () => captured.readDraftMessage() ?? "",
+              clearDraftText: serverTarget.clearDraftText,
+              // A composer that cannot send text (a queued message being edited) saves its draft
+              // as it is, so it gets the words appended instead of a marker.
+              ...(serverTarget.canSendText ? { placeMarker } : {}),
+              steersActiveTurn: () => currentServerTarget()?.steersActiveTurn() ?? false,
+            })
+          : null;
+      return {
+        ...createVoiceInputTarget(ownerKey, captured.readDraftMessage, setDraft, cursor),
+        label: captured.label,
+        handoff,
+        ...(captured.href ? { href: captured.href } : {}),
+        canSend: () => handoff !== null && currentServerTarget()?.canSendText === true,
+      };
+    };
+    void session.start(nextPiece(), {
+      nextPiece,
+      withdraw: () => {
+        const textAtDiscard = captured.readDraftMessage() ?? "";
+        const cursorAtDiscard = cursor;
+        const ids = voiceItemIdsOf(ownerKey).filter((id) => !idsBefore.has(id));
+        parkVoiceFills(ids);
+        setDraft(draftBefore, { start: draftBefore.length, end: draftBefore.length });
+        return {
+          undo: () => {
+            setDraft(textAtDiscard, cursorAtDiscard);
+            void releaseVoiceFills(ownerKey, ids);
+          },
+          drop: () => dropVoiceFills(ids),
+        };
       },
+      sendDraft: () => requestVoiceDraftSend(ownerKey),
+      ended: unsubscribeFills,
     });
   }, [session]);
-  const state = global.ownerKey === input.ownerKey ? global.state : IDLE_STATE;
-  const isBusy = voiceInputBlocksSubmission(state);
+  const owns = global.ownerKey === input.ownerKey;
+  const state = owns ? global.state : IDLE_STATE;
+  const paused = owns && global.paused;
+  const isBusy = voiceInputBlocksSubmission(state) || paused;
   const usesServer = global.servers.size > 0 && input.serverTarget !== undefined;
   return {
     isAvailable:
-      (global.isAvailable || usesServer) && (!global.isBusy || global.ownerKey === input.ownerKey),
+      (global.isAvailable || usesServer) && (!(global.isBusy || global.dictating) || owns),
     canSend: usesServer && input.serverTarget?.canSendText === true,
     state,
+    paused,
     audioLevels: global.audioLevels,
     elapsedSeconds: global.elapsedSeconds,
     isBusy,
     freezesEditor: isBusy,
     blocksSubmission: isBusy,
     start,
-    stop: global.stop,
+    pause: global.pause,
+    resume: global.resume,
+    finish: global.finish,
     send: global.send,
-    cancel: global.cancel,
+    discard: global.discard,
+    dismissError: global.dismissError,
+    /** Drops this composer's dictation without an undo, for a draft that goes away with it. */
+    cancel: () => session.cancel(input.ownerKey),
   };
 }

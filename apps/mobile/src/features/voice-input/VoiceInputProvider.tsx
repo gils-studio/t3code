@@ -222,7 +222,7 @@ export function useVoiceInputSession(): VoiceInputSession {
   return useAtomValue(voiceInputAtom).session;
 }
 
-/** Re-renders only when a dictation into this composer starts or ends, not on every recording tick. */
+/** Re-renders only when a dictation into this composer starts or ends, not on every recording tick; a paused one still runs. */
 export function useIsDictatingInto(ownerKey: string | null): boolean {
   const session = useVoiceInputSession();
   return useSyncExternalStore(session.subscribe, () => {
@@ -230,7 +230,7 @@ export function useIsDictatingInto(ownerKey: string | null): boolean {
     return (
       ownerKey !== null &&
       snapshot.ownerKey === ownerKey &&
-      voiceInputBlocksSubmission(snapshot.state)
+      (snapshot.dictating || voiceInputBlocksSubmission(snapshot.state))
     );
   });
 }
@@ -242,6 +242,8 @@ export function useGlobalVoiceInput() {
   const servers = useVoiceServers();
   return {
     ...snapshot,
+    // What the UI shows is the dictation's whole time, its paused pieces included.
+    elapsedSeconds: snapshot.dictationSeconds,
     isAvailable: isTranscriberAvailable || getNativeShowcaseScene() !== null,
     servers,
     audioLevels,
@@ -249,8 +251,12 @@ export function useGlobalVoiceInput() {
     session,
     href: session.href,
     canSend: session.canSend(),
-    stop: () => session.controller.stop(),
-    send: () => session.controller.stop("send"),
-    cancel: () => session.controller.cancel(),
+    pause: () => session.dictation.pause(),
+    resume: () => void session.dictation.resume(),
+    finish: () => session.dictation.finish(),
+    send: () => session.dictation.send(),
+    discard: () => session.dictation.discard(),
+    undoDiscard: () => session.dictation.undoDiscard(),
+    dismissError: () => session.dictation.dismissError(),
   };
 }

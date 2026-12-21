@@ -13,11 +13,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import com.facebook.react.bridge.Arguments
-import com.facebook.react.bridge.ReactContext
-import com.facebook.react.bridge.UiThreadUtil
-import com.facebook.react.jstasks.HeadlessJsTaskConfig
-import com.facebook.react.jstasks.HeadlessJsTaskContext
 import expo.modules.kotlin.modules.ModuleDefinitionBuilder
 
 private const val CHANNEL_ID = "voice-delivery"
@@ -149,11 +144,13 @@ class VoiceDeliveryService : Service() {
    */
   companion object {
     private var current: VoiceDeliveryService? = null
-    private var jsTaskId: Int? = null
+
+    /** The outbox polls with timers, so without this a held message waits until the app is opened. */
+    private val jsTimers = JsTimerHold(JS_TASK_KEY, MAX_RUN_MS)
     private val main = Handler(Looper.getMainLooper())
 
     fun show(context: Context, title: String, text: String) {
-      keepJsTimersRunning(context)
+      jsTimers.hold(context)
       main.post {
         // Starting a foreground service from the background is refused; updating its notification is not.
         if (current != null) {
@@ -181,44 +178,11 @@ class VoiceDeliveryService : Service() {
 
     /** Stops unconditionally: a service or notification left over from any earlier state goes too. */
     fun hide(context: Context) {
-      releaseJsTimers(context)
+      jsTimers.release(context)
       main.post {
         current = null
         context.stopService(Intent(context, VoiceDeliveryService::class.java))
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
-      }
-    }
-
-    /**
-     * React Native stops JS timers once the app is paused, unless a headless JS task runs. The
-     * outbox polls with timers, so without this a held message waits until the app is opened.
-     */
-    private fun keepJsTimersRunning(context: Context) {
-      val reactContext = context as? ReactContext ?: return
-      UiThreadUtil.runOnUiThread {
-        val tasks = HeadlessJsTaskContext.getInstance(reactContext)
-        if (jsTaskId?.let(tasks::isTaskRunning) == true) return@runOnUiThread
-        jsTaskId =
-          try {
-            tasks.startTask(
-              HeadlessJsTaskConfig(
-                JS_TASK_KEY,
-                Arguments.createMap(),
-                MAX_RUN_MS,
-                isAllowedInForeground = true
-              )
-            )
-          } catch (_: RuntimeException) {
-            null
-          }
-      }
-    }
-
-    private fun releaseJsTimers(context: Context) {
-      val reactContext = context as? ReactContext ?: return
-      UiThreadUtil.runOnUiThread {
-        jsTaskId?.let(HeadlessJsTaskContext.getInstance(reactContext)::finishTask)
-        jsTaskId = null
       }
     }
   }

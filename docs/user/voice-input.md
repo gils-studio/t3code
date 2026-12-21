@@ -8,7 +8,7 @@ Dictate into the composer, citation comments, diff/file annotations, PR comments
   - **On this Mac (Apple Speech)** (macOS 26+ desktop): Transcribes locally on your Mac (silence filtering and filler removal unavailable; dictionary applies only with cleanup enabled).
   - **A connected environment**: Sends audio over your authenticated connection to transcribe locally on that host and discards the audio. Never silently fails over to another host.
   - **Cloud providers (OpenAI, Grok Voice Transcribe, OpenRouter)**: Configure an API key (or [secret reference](./secrets.md)) on an environment to forward recordings to that provider. OpenRouter lets each user pick a model from its live STT catalog and requests zero data retention.
-- **Mobile (iOS and Android)**: Transcribes on-device by default (iOS 26+ or Android 12+ with compatible Google speech services; first use may download a speech model, then works offline). To transcribe on a paired environment or cloud provider instead, configure **Settings → Voice → Transcribe on**. Keep T3 Code open while dictating on Android.
+- **Mobile (iOS and Android)**: Transcribes on-device by default (iOS 26+ or Android 12+ with compatible Google speech services; first use may download a speech model, then works offline). To transcribe on a paired environment or cloud provider instead, configure **Settings → Voice → Transcribe on**.
 
 ## Set up a local transcription model
 
@@ -22,6 +22,8 @@ In **Settings → Voice → Transcription**, filter by language, download a mode
 - Press the microphone button or `mod+shift+d` to start/stop (`Esc` discards; max recording length: **5 minutes**).
 - Configure tap vs. hold behavior in **Settings → Voice → Dictation shortcut** (**Auto**, **Hold**, or **Toggle**), or remap the chord in [Keybindings](./keybindings.md).
 - Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically. Press **Don't send** while it transcribes to keep the words in the draft instead.
+- **Pause** (mobile) keeps the dictation open: what you said so far is transcribed in the background, and **Resume** records on after it. While you are in another chat, the dictation waits at the screen edge; tap it to go back, or drag it onto the X to discard it.
+- **Android**: The dictation keeps running when you leave T3 Code. Pause, resume, send, or discard it from its notification, or from a floating capsule over other apps once you allow **Display over other apps** (T3 Code offers this once, when you come back to it during a dictation).
 
 ## Improve recognition and cleanup
 
