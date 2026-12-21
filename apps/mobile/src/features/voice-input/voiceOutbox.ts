@@ -6,7 +6,6 @@ import { voiceMessagePrefix } from "@t3tools/client-runtime/user-message";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 
-import { m } from "../../i18n/messages";
 import { composeVoiceText, fillVoiceMarker, removeVoiceMarkers, voiceMarker } from "./voiceMarkers";
 
 export const VOICE_SERVER_RECORDING_LIMIT_SECONDS = 30 * 60;
@@ -35,6 +34,22 @@ const ABANDONED_CLAIM_INTERVAL_MS = 10_000;
 
 /** Starts the error of a recording whose words this phone could not queue for its chat. */
 export const PHONE_SEND_FAILED = "This phone could not queue the words";
+
+const ACCESS_LOST = msg("The server no longer lets this phone reach its voice service.");
+const NOT_SAVED = msg("The recording could not be saved.");
+const STALLED = msg("The transcription did not finish. Retry to check again.");
+const NOT_TAKEN = msg("The voice service did not take the recording.");
+
+/**
+ * This phone's own failure reasons. Items keep them in English and the screen translates them: a
+ * restart can fail an item before the app's language has loaded.
+ */
+export const OWN_FAILURES: ReadonlySet<string> = new Set([
+  ACCESS_LOST,
+  NOT_SAVED,
+  STALLED,
+  NOT_TAKEN,
+]);
 
 /** The T3 server refused the voice URL: it expired, or the session it was issued to is gone. */
 export class VoiceAccessDeniedError extends Schema.TaggedError<VoiceAccessDeniedError>()(
@@ -757,7 +772,7 @@ export class VoiceOutbox {
         ...item,
         phase: "failed",
         accessLost: true,
-        error: m(msg("The server no longer lets this phone reach its voice service.")),
+        error: ACCESS_LOST,
       });
       this.setProgress(item.id, null);
       return;
@@ -1115,7 +1130,7 @@ export class VoiceOutbox {
       await this.persist({
         ...item,
         phase: "failed",
-        error: m(msg("The recording could not be saved.")),
+        error: NOT_SAVED,
       });
       return;
     }
@@ -1222,7 +1237,7 @@ export class VoiceOutbox {
     await this.persist({
       ...item,
       phase: "failed",
-      error: m(msg("The transcription did not finish. Retry to check again.")),
+      error: STALLED,
       errorFromService: false,
     });
   }
@@ -1276,7 +1291,7 @@ export class VoiceOutbox {
     await this.persist({
       ...item,
       phase: "failed",
-      error: m(msg("The voice service did not take the recording.")),
+      error: NOT_TAKEN,
     });
     return true;
   }

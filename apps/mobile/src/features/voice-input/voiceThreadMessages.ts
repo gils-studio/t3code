@@ -7,6 +7,7 @@ import {
   failedEarlierOf,
   isInFlight,
   needsPhone,
+  OWN_FAILURES,
   PHONE_SEND_FAILED,
   waitsForEarlier,
   type VoiceItemProgress,
@@ -108,13 +109,16 @@ function voiceFailureLabel(item: VoiceOutboxItem, resolve: MessageResolver): str
     return resolve(msg("Transcribed, but not delivered to the chat. Retry, or copy the words."));
   }
   // This phone's own reasons are written for people already.
-  if (error && item.errorFromService !== true) return error;
+  if (error && item.errorFromService !== true) {
+    return OWN_FAILURES.has(error) ? resolve(error) : error;
+  }
   return resolve(msg("Your computer could not transcribe it. The audio is kept, retry later."));
 }
 
 /** The raw reason behind a failure for the details, when the label put it in other words. */
 export function voiceFailureDetail(item: VoiceOutboxItem, label: string): string | null {
   if (item.phase !== "failed" || !item.error || item.error === label) return null;
+  if (OWN_FAILURES.has(item.error)) return null;
   return item.error;
 }
 
