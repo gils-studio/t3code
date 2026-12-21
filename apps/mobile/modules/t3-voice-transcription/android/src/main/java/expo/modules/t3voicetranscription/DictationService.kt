@@ -39,31 +39,52 @@ private const val JS_TASK_MS = 60 * 60_000L
 
 internal class DictationLabels : Record {
   @Field val channel: String = "Dictation"
+
   @Field val dictation: String = "Dictation"
+
   @Field val pause: String = "Pause"
+
   @Field val resume: String = "Resume"
+
   @Field val retry: String = "Retry"
+
   @Field val send: String = "Send"
+
   @Field val discard: String = "Discard"
+
   @Field val undo: String = "Undo"
+
   @Field val discarded: String = "Dictation discarded"
+
   @Field val open: String = ""
+
   @Field val pauseHint: String = ""
+
   @Field val resumeHint: String = ""
+
   @Field val discardHint: String = ""
+
   @Field val dragHint: String = ""
 }
 
 /** Theme colors as Android color ints, so the capsule matches the app's theme. */
 internal class DictationColors : Record {
   @Field val card: Double = 0xFFFFFFFF.toDouble()
+
   @Field val border: Double = 0xFFE4E4E7.toDouble()
+
   @Field val foreground: Double = 0xFF27272A.toDouble()
+
   @Field val muted: Double = 0xFF6F6F79.toDouble()
+
   @Field val danger: Double = 0xFFFCEBEC.toDouble()
+
   @Field val dangerForeground: Double = 0xFFC10007.toDouble()
+
   @Field val primary: Double = 0xFF1B4ED8.toDouble()
+
   @Field val inverse: Double = 0xFF27272A.toDouble()
+
   @Field val inverseText: Double = 0xFFFFFFFF.toDouble()
 }
 
@@ -72,7 +93,9 @@ internal fun Double.asColor() = toLong().toInt()
 /** What the app shows of its running dictation; the service mirrors it outside the app. */
 internal class DictationState : Record {
   @Field val title: String = ""
+
   @Field val status: String = ""
+
   @Field val elapsedMs: Double = 0.0
 
   /** The time counts up: a piece is being recorded. */
@@ -80,7 +103,9 @@ internal class DictationState : Record {
 
   /** pause, resume, retry, busy or none. */
   @Field val toggle: String = "pause"
+
   @Field val paused: Boolean = false
+
   @Field val error: Boolean = false
 
   /** Discarded, while its undo is still offered. */
@@ -88,14 +113,20 @@ internal class DictationState : Record {
 
   /** The transcription of the paused pieces, 0..1; below 0 when nothing is pending. */
   @Field val progress: Double = -1.0
+
   @Field val enterCaption: String = ""
+
   @Field val caption: String = ""
+
   @Field val captionKey: Double = 0.0
+
   @Field val captionMs: Double = 2600.0
 
   /** Send works without the chat on screen; otherwise it opens the chat and sends there. */
   @Field val sendsInPlace: Boolean = true
+
   @Field val labels: DictationLabels = DictationLabels()
+
   @Field val colors: DictationColors = DictationColors()
 }
 
@@ -112,18 +143,22 @@ class DictationService : Service() {
     if (action != null && action != intent.action) {
       dispatch(action)
       if (current !== this && !starting) stopSelf(startId)
-      return START_NOT_STICKY
+    } else {
+      start()
     }
+    return START_NOT_STICKY
+  }
+
+  private fun start() {
     starting = false
     val entered = enterForeground(state ?: lastShown ?: DictationState())
-    if (!entered || state == null) {
-      // Hidden while it was starting.
+    if (entered && state != null) {
+      current = this
+      showOverlayIfAway(this)
+    } else {
+      // Hidden while it was starting, or started again by Android in a new process.
       stopSelf()
-      return START_NOT_STICKY
     }
-    current = this
-    showOverlayIfAway(this)
-    return START_NOT_STICKY
   }
 
   /** startForegroundService obliges this call; a stop before it would crash the app. */
@@ -139,7 +174,11 @@ class DictationService : Service() {
     } catch (_: SecurityException) {
       // The microphone was not granted while in use; keep the promise without holding it.
       try {
-        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        startForeground(
+          NOTIFICATION_ID,
+          notification,
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        )
         true
       } catch (_: RuntimeException) {
         false
@@ -231,8 +270,8 @@ class DictationService : Service() {
     }
 
     private fun showOverlayIfAway(context: Context) {
-      val shown = state
-      if (shown == null || current == null || appVisible || !canDrawOverlays(context)) {
+      val shown = state?.takeIf { current != null && !appVisible }
+      if (shown == null || !canDrawOverlays(context)) {
         overlay?.dismiss()
         overlay = null
         return
@@ -294,25 +333,44 @@ private fun dictationNotification(context: Context, state: DictationState): Noti
       .setShowWhen(true)
       .setWhen(System.currentTimeMillis() - state.elapsedMs.toLong())
   } else {
-    builder.setSubText("${labels.dictation} · ${formatDictationTime(state.elapsedMs)}").setShowWhen(false)
+    builder.setSubText(
+      "${labels.dictation} · ${formatDictationTime(state.elapsedMs)}"
+    ).setShowWhen(false)
   }
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
     builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
   }
   if (state.discarded) {
-    builder.addAction(action(context, R.drawable.dictation_undo, labels.undo, serviceIntent(context, "undo")))
+    builder.addAction(
+      action(context, R.drawable.dictation_undo, labels.undo, serviceIntent(context, "undo"))
+    )
     return builder.build()
   }
   when (state.toggle) {
-    "pause" -> builder.addAction(action(context, R.drawable.dictation_pause, labels.pause, serviceIntent(context, "toggle")))
-    "resume" -> builder.addAction(action(context, R.drawable.dictation_mic, labels.resume, serviceIntent(context, "toggle")))
-    "retry" -> builder.addAction(action(context, R.drawable.dictation_mic, labels.retry, serviceIntent(context, "toggle")))
+    "pause" -> builder.addAction(
+      action(context, R.drawable.dictation_pause, labels.pause, serviceIntent(context, "toggle"))
+    )
+    "resume" -> builder.addAction(
+      action(context, R.drawable.dictation_mic, labels.resume, serviceIntent(context, "toggle"))
+    )
+    "retry" -> builder.addAction(
+      action(context, R.drawable.dictation_mic, labels.retry, serviceIntent(context, "toggle"))
+    )
   }
   if (!state.error) {
-    val send = if (state.sendsInPlace) serviceIntent(context, "send") else activityIntent(context, "send")
+    val send = if (state.sendsInPlace) {
+      serviceIntent(
+        context,
+        "send"
+      )
+    } else {
+      activityIntent(context, "send")
+    }
     builder.addAction(action(context, R.drawable.dictation_send, labels.send, send))
   }
-  builder.addAction(action(context, R.drawable.dictation_close, labels.discard, serviceIntent(context, "discard")))
+  builder.addAction(
+    action(context, R.drawable.dictation_close, labels.discard, serviceIntent(context, "discard"))
+  )
   return builder.build()
 }
 
@@ -368,9 +426,11 @@ internal fun ModuleDefinitionBuilder.defineDictation(module: Module) {
     DictationService.hide(context())
   }
 
-  /** A text toast, the one kind Android still shows for an app in the background. */
+  // A text toast, the one kind Android still shows for an app in the background.
   Function("announceDictation") { text: String ->
-    Handler(Looper.getMainLooper()).post { Toast.makeText(context(), text, Toast.LENGTH_SHORT).show() }
+    Handler(Looper.getMainLooper()).post {
+      Toast.makeText(context(), text, Toast.LENGTH_SHORT).show()
+    }
   }
 
   Function("shouldOfferDictationOverlay") {

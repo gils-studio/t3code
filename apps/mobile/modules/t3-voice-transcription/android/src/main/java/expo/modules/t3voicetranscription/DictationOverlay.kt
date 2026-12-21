@@ -158,41 +158,52 @@ internal class DictationOverlay(
   }
 
   private fun renderCapsule(next: DictationState) {
-    val labels = next.labels
-    val colors = next.colors
     main.removeCallbacks(tick)
     tick.run()
-    dot.visibility = if (!next.error && !next.paused) View.VISIBLE else View.GONE
-    dot.alpha = if (next.running) 1f else 0.4f
-    stateIcon.visibility = if (next.error || next.paused) View.VISIBLE else View.GONE
-    stateIcon.setImageResource(if (next.error) R.drawable.dictation_alert else R.drawable.dictation_pause)
-    stateIcon.imageTintList = ColorStateList.valueOf(
-      (if (next.error) colors.dangerForeground else colors.muted).asColor()
-    )
-    time.setTextColor((if (next.paused || next.error) colors.muted else colors.foreground).asColor())
-    mainArea.contentDescription = listOf(labels.open, next.status)
-      .filter { it.isNotEmpty() }
-      .joinToString(", ")
+    renderStatus(next)
+    renderToggle(next)
+    renderBar(next)
+  }
 
+  private fun renderStatus(next: DictationState) {
+    val colors = next.colors
+    val quiet = next.error || next.paused
+    dot.visibility = if (quiet) View.GONE else View.VISIBLE
+    dot.alpha = if (next.running) 1f else 0.4f
+    stateIcon.visibility = if (quiet) View.VISIBLE else View.GONE
+    stateIcon.setImageResource(
+      if (next.error) R.drawable.dictation_alert else R.drawable.dictation_pause
+    )
+    val iconColor = if (next.error) colors.dangerForeground else colors.muted
+    stateIcon.imageTintList = ColorStateList.valueOf(iconColor.asColor())
+    time.setTextColor((if (quiet) colors.muted else colors.foreground).asColor())
+    mainArea.contentDescription =
+      listOf(next.labels.open, next.status).filter { it.isNotEmpty() }.joinToString(", ")
+  }
+
+  private fun renderToggle(next: DictationState) {
+    val colors = next.colors
     val kind = next.toggle
+    val busy = kind == "busy"
+    val resume = kind == "resume"
+    val pause = kind == "pause"
     toggle.visibility = if (kind == "none") View.GONE else View.VISIBLE
     toggleSpacer.visibility = if (kind == "none") View.VISIBLE else View.GONE
-    spinner.visibility = if (kind == "busy") View.VISIBLE else View.GONE
-    toggleCircle.visibility = if (kind == "busy") View.GONE else View.VISIBLE
-    toggle.isClickable = kind != "busy"
-    val resume = kind == "resume"
+    spinner.visibility = if (busy) View.VISIBLE else View.GONE
+    toggleCircle.visibility = if (busy) View.GONE else View.VISIBLE
+    toggle.isClickable = !busy
     toggleCircle.background = if (resume) circle(colors.danger.asColor()) else null
-    toggleIcon.setImageResource(if (kind == "pause") R.drawable.dictation_pause else R.drawable.dictation_mic)
-    toggleIcon.layoutParams = FrameLayout.LayoutParams(dp(if (kind == "pause") 18f else 17f), dp(if (kind == "pause") 18f else 17f), Gravity.CENTER)
-    toggleIcon.imageTintList = ColorStateList.valueOf(
-      (if (resume) colors.dangerForeground else colors.foreground).asColor()
-    )
-    toggle.contentDescription = when (kind) {
-      "pause" -> labels.pauseHint
-      "resume" -> labels.resumeHint
-      else -> labels.retry
-    }
-    renderBar(next)
+    toggleIcon.setImageResource(if (pause) R.drawable.dictation_pause else R.drawable.dictation_mic)
+    val iconSize = dp(if (pause) 18f else 17f)
+    toggleIcon.layoutParams = FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER)
+    val iconColor = if (resume) colors.dangerForeground else colors.foreground
+    toggleIcon.imageTintList = ColorStateList.valueOf(iconColor.asColor())
+    toggle.contentDescription =
+      when (kind) {
+        "pause" -> next.labels.pauseHint
+        "resume" -> next.labels.resumeHint
+        else -> next.labels.retry
+      }
   }
 
   private fun renderBar(next: DictationState) {
@@ -257,11 +268,20 @@ internal class DictationOverlay(
         }
       }
     }
-    capsule.addView(shell, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(CAPSULE_DP)))
+    capsule.addView(
+      shell,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(CAPSULE_DP))
+    )
 
     row.orientation = LinearLayout.HORIZONTAL
     row.gravity = Gravity.CENTER_VERTICAL
-    shell.addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    shell.addView(
+      row,
+      FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        ViewGroup.LayoutParams.MATCH_PARENT
+      )
+    )
 
     mainArea.orientation = LinearLayout.HORIZONTAL
     mainArea.gravity = Gravity.CENTER_VERTICAL
@@ -275,21 +295,30 @@ internal class DictationOverlay(
         super.onInitializeAccessibilityNodeInfo(host, info)
         val labels = state?.labels ?: return
         if (labels.discardHint.isNotEmpty()) {
-          info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.dictation_discard, labels.discardHint))
+          info.addAction(
+            AccessibilityNodeInfo.AccessibilityAction(R.id.dictation_discard, labels.discardHint)
+          )
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) info.hintText = labels.dragHint
       }
 
       override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean {
-        if (action != R.id.dictation_discard) return super.performAccessibilityAction(host, action, args)
-        dispatch("discard")
-        return true
+        val discard = action == R.id.dictation_discard
+        if (discard) dispatch("discard")
+        return discard || super.performAccessibilityAction(host, action, args)
       }
     }
-    row.addView(mainArea, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    row.addView(
+      mainArea,
+      LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        ViewGroup.LayoutParams.MATCH_PARENT
+      )
+    )
 
     mainArea.addView(dot, LinearLayout.LayoutParams(dp(6f), dp(6f)).apply { marginEnd = dp(6f) })
-    mainArea.addView(stateIcon, LinearLayout.LayoutParams(dp(13f), dp(13f)).apply { marginEnd = dp(6f) })
+    val iconParams = LinearLayout.LayoutParams(dp(13f), dp(13f)).apply { marginEnd = dp(6f) }
+    mainArea.addView(stateIcon, iconParams)
     time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
     time.fontFeatureSettings = "tnum"
     time.includeFontPadding = false
@@ -309,7 +338,10 @@ internal class DictationOverlay(
 
     bar.pivotX = 0f
     bar.alpha = 0f
-    shell.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2f), Gravity.BOTTOM))
+    shell.addView(
+      bar,
+      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2f), Gravity.BOTTOM)
+    )
     applySide()
   }
 
@@ -325,7 +357,13 @@ internal class DictationOverlay(
     target.background = circle(Color.argb(178, 0, 0, 0))
     target.clipToOutline = true
     targetHot.alpha = 0f
-    target.addView(targetHot, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    target.addView(
+      targetHot,
+      FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT
+      )
+    )
     val icon = ImageView(context)
     icon.setImageResource(R.drawable.dictation_close)
     icon.imageTintList = ColorStateList.valueOf(Color.WHITE)
@@ -350,7 +388,10 @@ internal class DictationOverlay(
     undoButton.isClickable = true
     undoButton.isFocusable = true
     undoButton.setOnClickListener { dispatch("undo") }
-    undo.addView(undoButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44f)))
+    undo.addView(
+      undoButton,
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44f))
+    )
     undoParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
   }
 
@@ -586,7 +627,8 @@ internal class DictationOverlay(
     ).apply {
       gravity = Gravity.TOP or Gravity.START
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        layoutInDisplayCutoutMode =
+          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
       }
     }
 
