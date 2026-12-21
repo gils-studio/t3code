@@ -1,0 +1,4 @@
+<resources>
+  <!-- The accessibility action that discards the dictation from its floating capsule. -->
+  <item name="dictation_discard" type="id" />
+</resources>

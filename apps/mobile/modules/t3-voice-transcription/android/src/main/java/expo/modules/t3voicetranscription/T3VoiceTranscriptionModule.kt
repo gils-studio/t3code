@@ -102,6 +102,7 @@ class T3VoiceTranscriptionModule : Module() {
     }
 
     defineVoiceDelivery { requireNotNull(appContext.reactContext) }
+    defineDictation(this@T3VoiceTranscriptionModule)
     defineRecordingSilenceWatch(silence)
 
     OnDestroy {

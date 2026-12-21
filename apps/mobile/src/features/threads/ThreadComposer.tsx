@@ -503,6 +503,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     voiceInput.state,
     voiceInput.elapsedSeconds,
     messages,
+    voiceInput.paused,
   );
   const isVoiceInputPresented = voicePresentation.statusKind === "active";
   const isExpanded = isFocused || settingsSheetPresentation.keepsComposerExpanded;
@@ -857,7 +858,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         >
           <ComposerDictationError
             error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
-            onDismiss={voiceInput.cancel}
+            onDismiss={voiceInput.dismissError}
           />
           <ComposerVoiceOutbox ownerKey={composerDraftKey} isNewChat={props.isDraft === true} />
           {showsCompactDictation ? <ComposerVoiceLiveText /> : null}
@@ -1102,7 +1103,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   isAvailable={voiceInput.isAvailable}
                   disabled={isSubmissionLocked}
                   onStart={voiceInput.start}
-                  onCancel={voiceInput.cancel}
+                  onCancel={voiceInput.dismissError}
                 />
                 {showStopAction ? (
                   <ComposerActionButton
@@ -1155,13 +1156,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 <ComposerDictationCancelAction
                   size={usesLargeControls ? "large" : "regular"}
                   presentation={voicePresentation}
-                  onCancel={voiceInput.cancel}
+                  onCancel={voiceInput.discard}
                 />
                 <ComposerDictationStatus
                   audioLevels={voiceInput.audioLevels}
                   elapsedSeconds={voiceInput.elapsedSeconds}
                   phase={voiceInput.state.phase}
                   presentation={voicePresentation}
+                  onEdit={() => {
+                    voiceInput.finish();
+                    inputRef.current?.focus();
+                  }}
                 />
                 <View className="shrink-0 flex-row items-center">
                   <ComposerDictationPrimaryAction
@@ -1172,9 +1177,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     isAvailable={voiceInput.isAvailable}
                     disabled={isSubmissionLocked}
                     onStart={voiceInput.start}
-                    onConfirm={voiceInput.stop}
-                    onCancel={voiceInput.cancel}
+                    onConfirm={voiceInput.finish}
+                    onCancel={voiceInput.dismissError}
                     onSend={voiceInput.canSend ? voiceInput.send : undefined}
+                    onPause={voiceInput.pause}
+                    onResume={voiceInput.resume}
                   />
                   {showStopAction && (voicePresentation.showsSend || !voiceInput.canSend) ? (
                     <ComposerActionButton

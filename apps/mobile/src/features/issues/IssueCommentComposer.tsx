@@ -100,6 +100,8 @@ export function IssueCommentComposer(props: {
   const voicePresentation = resolveVoiceComposerPresentation(
     voiceInput.state,
     voiceInput.elapsedSeconds,
+    undefined,
+    voiceInput.paused,
   );
   const dictating = voicePresentation.statusKind === "active";
   const {
@@ -211,7 +213,7 @@ export function IssueCommentComposer(props: {
       isAvailable={voiceInput.isAvailable}
       disabled={locked}
       onStart={voiceInput.start}
-      onCancel={voiceInput.cancel}
+      onCancel={voiceInput.dismissError}
     />
   );
 
@@ -256,7 +258,7 @@ export function IssueCommentComposer(props: {
             <>
               <ComposerDictationError
                 error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
-                onDismiss={voiceInput.cancel}
+                onDismiss={voiceInput.dismissError}
               />
               {props.audiences ? (
                 <ComposerDictationDraftContent compact hidden={dictating}>
@@ -334,13 +336,14 @@ export function IssueCommentComposer(props: {
                     <ComposerDictationCancelAction
                       size={chrome.controlSize}
                       presentation={voicePresentation}
-                      onCancel={voiceInput.cancel}
+                      onCancel={voiceInput.discard}
                     />
                     <ComposerDictationStatus
                       audioLevels={voiceInput.audioLevels}
                       elapsedSeconds={voiceInput.elapsedSeconds}
                       phase={voiceInput.state.phase}
                       presentation={voicePresentation}
+                      onEdit={voiceInput.finish}
                     />
                     <View className="shrink-0 flex-row items-center">
                       <ComposerDictationPrimaryAction
@@ -351,8 +354,10 @@ export function IssueCommentComposer(props: {
                         isAvailable={voiceInput.isAvailable}
                         disabled={locked}
                         onStart={voiceInput.start}
-                        onConfirm={voiceInput.stop}
-                        onCancel={voiceInput.cancel}
+                        onConfirm={voiceInput.finish}
+                        onCancel={voiceInput.dismissError}
+                        onPause={voiceInput.pause}
+                        onResume={voiceInput.resume}
                       />
                       {voicePresentation.showsSend ? sendButton : null}
                     </View>

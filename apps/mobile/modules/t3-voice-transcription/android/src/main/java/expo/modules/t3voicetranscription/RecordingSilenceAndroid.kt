@@ -79,7 +79,8 @@ internal class RecordingSilenceFeature(
 }
 
 internal fun ModuleDefinitionBuilder.defineRecordingSilenceWatch(feature: RecordingSilenceFeature) {
-  Events(SILENCE_EVENT)
+  // A module has one Events list; the dictation's event is declared here with the silence watch's.
+  Events(SILENCE_EVENT, DICTATION_EVENT)
   Function("watchRecordingSilence") { recorder: SharedObject -> feature.start(recorder) }
   Function("feedRecordingLevel") { level: Double? -> feature.feed(level) }
   Function("acknowledgeRecordingSilence") { feature.acknowledge() }
