@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
+import android.text.format.DateUtils
 import android.widget.Toast
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinitionBuilder
@@ -333,8 +334,10 @@ private fun dictationNotification(context: Context, state: DictationState): Noti
       .setShowWhen(true)
       .setWhen(System.currentTimeMillis() - state.elapsedMs.toLong())
   } else {
+    // The running chronometer formats with formatElapsedTime too, so pausing keeps the digits.
+    val seconds = (state.elapsedMs / 1000).toLong().coerceAtLeast(0)
     builder.setSubText(
-      "${labels.dictation} · ${formatDictationTime(state.elapsedMs)}"
+      "${labels.dictation} · ${DateUtils.formatElapsedTime(seconds)}"
     ).setShowWhen(false)
   }
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
