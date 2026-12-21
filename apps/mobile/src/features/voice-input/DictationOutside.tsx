@@ -244,7 +244,7 @@ function DictationOverlayOffer() {
 
 /** A theme color as an Android color int, read from the background of a class. */
 function useNativeColor(className: string): number {
-  const color = StyleSheet.flatten(useResolveClassNames(className)).backgroundColor;
+  const color = StyleSheet.flatten(useResolveClassNames(className))?.backgroundColor;
   const native = typeof color === "string" ? processColor(color) : null;
   return typeof native === "number" ? native : 0;
 }
