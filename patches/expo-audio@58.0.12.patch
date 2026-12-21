@@ -322,6 +322,48 @@ index 0000000000000000000000000000000000000000..372ab7554df73f043b9cb832a6b1d769
 +    }
 +  }
 +}
+diff --git a/android/src/main/java/expo/modules/audio/service/AudioRecordingService.kt b/android/src/main/java/expo/modules/audio/service/AudioRecordingService.kt
+index 2c92303..529cd94 100644
+--- a/android/src/main/java/expo/modules/audio/service/AudioRecordingService.kt
++++ b/android/src/main/java/expo/modules/audio/service/AudioRecordingService.kt
+@@ -51,6 +51,17 @@ class AudioRecordingService : Service() {
+       ACTION_STOP_RECORDING -> {
+         stopRecordingAndService()
+       }
++      // The app shows its own microphone service and notification (T3's dictation); a second
++      // "Recording audio" notification would only duplicate it.
++      ACTION_YIELD_FOREGROUND -> {
++        yieldedToApp = true
++        if (isRunningForeground) stopForegroundWithNotification()
++        if (activeRecorders.isEmpty()) stopSelf(startId)
++      }
++      ACTION_RECLAIM_FOREGROUND -> {
++        yieldedToApp = false
++        if (activeRecorders.isNotEmpty()) startForegroundWithNotification() else stopSelf(startId)
++      }
+     }
+     return START_NOT_STICKY
+   }
+@@ -114,6 +125,7 @@ class AudioRecordingService : Service() {
+   }
+ 
+   private fun startForegroundWithNotification() {
++    if (yieldedToApp) return
+     val notification = buildNotification()
+ 
+     try {
+@@ -198,5 +210,11 @@ class AudioRecordingService : Service() {
+     private const val NOTIFICATION_ID = 2001
+     internal const val ACTION_START_RECORDING = "expo.modules.audio.action.START_RECORDING"
+     internal const val ACTION_STOP_RECORDING = "expo.modules.audio.action.STOP_RECORDING"
++    internal const val ACTION_YIELD_FOREGROUND = "expo.modules.audio.action.YIELD_FOREGROUND"
++    internal const val ACTION_RECLAIM_FOREGROUND = "expo.modules.audio.action.RECLAIM_FOREGROUND"
++
++    // Outlives each service instance: a dictation records one recorder per piece.
++    @Volatile
++    private var yieldedToApp = false
+   }
+ }
 diff --git a/android/src/test/java/expo/modules/audio/RecordingInputIdentityTest.kt b/android/src/test/java/expo/modules/audio/RecordingInputIdentityTest.kt
 new file mode 100644
 index 0000000000000000000000000000000000000000..4dd0567e2170770e9b0f6a17dc4581bc769d5c6a
