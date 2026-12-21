@@ -1,0 +1,2614 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>T3 · Diktat mit Pause und Bubble (Prototyp)</title>
+    <meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <link rel="preload" href="fonts/DMSans_400Regular.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="fonts/DMSans_500Medium.ttf" as="font" type="font/ttf" crossorigin />
+    <style>
+      @font-face {
+        font-family: "DM Sans";
+        src: url(fonts/DMSans_400Regular.ttf) format("truetype");
+        font-weight: 400;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "DM Sans";
+        src: url(fonts/DMSans_500Medium.ttf) format("truetype");
+        font-weight: 500;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "DM Sans";
+        src: url(fonts/DMSans_700Bold.ttf) format("truetype");
+        font-weight: 700;
+        font-display: swap;
+      }
+
+      :root {
+        color-scheme: light dark;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        touch-action: pan-x pan-y;
+        -webkit-tap-highlight-color: transparent;
+      }
+      body {
+        font-family: "DM Sans", system-ui, sans-serif;
+        background: #d4d4d8;
+        display: grid;
+        place-items: center;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #000;
+        }
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        margin: 0;
+        cursor: pointer;
+      }
+      button:focus-visible,
+      [tabindex]:focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 2px;
+        border-radius: 12px;
+      }
+      .tnum {
+        font-family: system-ui, sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* ── Theme: the app's t3-chat tokens ─────────────────────────────── */
+      #phone {
+        --screen: #fcfcfc;
+        --card: #ffffff;
+        --fg: #27272a;
+        --muted: #6f6f79;
+        --border: #e4e4e7;
+        --primary: #1b4ed8;
+        --primary-fg: #ffffff;
+        --danger: #fcebec;
+        --danger-fg: #c10007;
+        --surface: rgba(244, 244, 245, 0.94);
+        --surface-border: rgba(228, 228, 231, 0.8);
+        --subtle: #f4f4f5;
+        --user-bubble: #efeff1;
+        --icon-muted: #71717b;
+        --header: rgba(252, 252, 252, 0.97);
+        --float-shadow: 0 8px 24px rgb(0 0 0 / 0.16), 0 1px 3px rgb(0 0 0 / 0.1);
+        --inverse: #27272a;
+        --inverse-fg: #fafafa;
+        --inverse-accent: #9db5ff;
+        position: relative;
+        width: 100vw;
+        height: 100dvh;
+        overflow: hidden;
+        background: var(--screen);
+        color: var(--fg);
+        font-size: 16px;
+        line-height: 23px;
+      }
+      #phone[data-theme="dark"] {
+        --screen: #0a0a0a;
+        --card: #161616;
+        --fg: #f5f5f5;
+        --muted: #8a8a8a;
+        --border: #262626;
+        --primary: #346bf1;
+        --danger: #301214;
+        --danger-fg: #ff6467;
+        --surface: rgba(26, 27, 27, 0.9);
+        --surface-border: rgba(44, 44, 44, 0.9);
+        --subtle: #1a1a1a;
+        --user-bubble: #1c1c1c;
+        --icon-muted: #818181;
+        --header: rgba(10, 10, 10, 0.97);
+        --float-shadow: 0 8px 28px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.07);
+        --inverse: #f0f0f0;
+        --inverse-fg: #141414;
+        --inverse-accent: #1b4ed8;
+      }
+      @media (min-width: 600px) and (min-height: 720px) {
+        #phone {
+          width: 390px;
+          height: min(844px, calc(100dvh - 48px));
+          border-radius: 44px;
+          box-shadow:
+            0 0 0 10px #101010,
+            0 30px 80px rgb(0 0 0 / 0.35);
+        }
+      }
+
+      /* ── System chrome ───────────────────────────────────────────────── */
+      .statusbar {
+        position: absolute;
+        z-index: 40;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 30px;
+        padding: 0 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font:
+          500 13px/1 system-ui,
+          sans-serif;
+        color: var(--fg);
+        cursor: pointer;
+      }
+      #phone[data-screen="home"] .statusbar,
+      #phone[data-shade="open"] .statusbar {
+        color: #fff;
+      }
+      #phone[data-screen="other"] .statusbar {
+        color: #1c1917;
+      }
+      .sb-right {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .privacy {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #22c55e;
+        opacity: 0;
+        transform: scale(0.4);
+        transition:
+          opacity 0.2s,
+          transform 0.2s;
+      }
+      #phone[data-mic="on"] .privacy {
+        opacity: 1;
+        transform: none;
+      }
+      .sb-mic {
+        display: none;
+      }
+      #phone[data-notif="on"] .sb-mic {
+        display: block;
+      }
+      .navbar {
+        position: absolute;
+        z-index: 40;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        height: 24px;
+        display: grid;
+        place-items: center;
+      }
+      .navbar button {
+        width: 160px;
+        height: 24px;
+        display: grid;
+        place-items: center;
+      }
+      .navbar button::after {
+        content: "";
+        width: 108px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--fg);
+        opacity: 0.55;
+      }
+      #phone[data-screen="home"] .navbar button::after {
+        background: #fff;
+      }
+      #phone[data-screen="other"] .navbar button::after {
+        background: #1c1917;
+      }
+
+      /* ── Screens ─────────────────────────────────────────────────────── */
+      .screen {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        padding: 30px 0 24px;
+        box-sizing: border-box;
+        opacity: 0;
+        pointer-events: none;
+        transform: scale(0.97);
+        transition:
+          opacity 0.22s ease-out,
+          transform 0.22s ease-out;
+        background: var(--screen);
+      }
+      .screen.on {
+        opacity: 1;
+        pointer-events: auto;
+        transform: none;
+      }
+      .hdr {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        height: 52px;
+        padding: 0 4px;
+        background: var(--header);
+        border-bottom: 1px solid var(--border);
+        flex: none;
+      }
+      .icon-btn {
+        width: 44px;
+        height: 44px;
+        display: grid;
+        place-items: center;
+        color: var(--fg);
+        border-radius: 22px;
+      }
+      .icon-btn:active {
+        opacity: 0.6;
+      }
+      .hdr-title {
+        flex: 1;
+        min-width: 0;
+      }
+      .hdr-title .t {
+        font-weight: 500;
+        font-size: 16px;
+        line-height: 20px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .hdr-title .s {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--muted);
+      }
+
+      /* Feed */
+      .feed {
+        flex: 1;
+        overflow-y: auto;
+        padding: 14px 16px 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        overscroll-behavior: contain;
+      }
+      .msg-user {
+        align-self: flex-end;
+        max-width: 84%;
+        background: var(--user-bubble);
+        border-radius: 20px;
+        padding: 9px 14px;
+        font-size: 15px;
+        line-height: 21px;
+      }
+      .msg-assistant {
+        font-size: 15px;
+        line-height: 22px;
+      }
+      .msg-work {
+        font-size: 13px;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .msg-enter {
+        animation: rise 0.26s ease-out both;
+      }
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(8px);
+        }
+      }
+
+      /* Voice chips (a part that is still turning into words) */
+      .vchip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        position: relative;
+        overflow: hidden;
+        vertical-align: 1px;
+        max-width: 100%;
+        padding: 1px 8px 3px 6px;
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--primary) 11%, transparent);
+        color: var(--primary);
+        font-size: 13px;
+        line-height: 19px;
+        white-space: nowrap;
+      }
+      .vchip .w {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: var(--muted);
+      }
+      .vchip i {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        height: 2px;
+        width: calc(var(--p, 0) * 100%);
+        background: var(--primary);
+        transition: width 0.25s linear;
+      }
+      .ptext-new {
+        animation: fadein 0.35s ease-out;
+      }
+      @keyframes fadein {
+        from {
+          opacity: 0;
+        }
+      }
+
+      /* Composer */
+      .composer-wrap {
+        padding: 6px 10px 8px;
+        flex: none;
+      }
+      .composer {
+        background: var(--surface);
+        border: 1px solid var(--surface-border);
+        border-radius: 27px;
+        padding: 6px 0;
+      }
+      .ctop {
+        padding: 2px 16px 4px;
+        display: none;
+      }
+      .composer[data-mode="idle"].expanded .ctop.editor-slot,
+      .composer[data-mode="dictating"] .ctop.dict-slot {
+        display: block;
+      }
+      .dict-content {
+        max-height: 112px;
+        overflow-y: auto;
+        font-size: 15px;
+        line-height: 22px;
+        padding: 4px 0;
+        cursor: text;
+        border-radius: 10px;
+      }
+      .dict-content:empty {
+        display: none;
+      }
+      .dict-content .live {
+        color: var(--muted);
+      }
+      .dict-content .prefix {
+        color: var(--fg);
+      }
+      textarea.draft {
+        width: 100%;
+        box-sizing: border-box;
+        border: 0;
+        outline: 0;
+        resize: none;
+        background: transparent;
+        color: var(--fg);
+        font:
+          400 15px/22px "DM Sans",
+          system-ui,
+          sans-serif;
+        padding: 11px 0;
+        max-height: 132px;
+      }
+      textarea.draft::placeholder {
+        color: var(--muted);
+      }
+      .ctop textarea.draft {
+        padding: 4px 0;
+      }
+      .idle-row textarea.draft {
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .rows {
+        position: relative;
+        height: 44px;
+        perspective: 600px;
+      }
+      .row {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        padding: 0 4px;
+        backface-visibility: hidden;
+        transition:
+          transform 0.26s cubic-bezier(0.65, 0, 0.35, 1),
+          opacity 0.26s;
+      }
+      .idle-row .grow {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+      }
+      .composer[data-mode="dictating"] .idle-row {
+        transform: translateY(-22px) rotateX(90deg);
+        opacity: 0;
+        pointer-events: none;
+      }
+      .dict-row {
+        transform: translateY(22px) rotateX(-90deg);
+        opacity: 0;
+        pointer-events: none;
+      }
+      .composer[data-mode="dictating"] .dict-row {
+        transform: none;
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .cbtn {
+        width: 44px;
+        height: 44px;
+        flex: none;
+        display: grid;
+        place-items: center;
+        color: var(--fg);
+      }
+      .cbtn:active {
+        opacity: 0.6;
+      }
+      .cbtn .circle {
+        width: 30px;
+        height: 30px;
+        border-radius: 15px;
+        display: grid;
+        place-items: center;
+        background: var(--subtle);
+        color: var(--icon-muted);
+        transition:
+          background 0.2s,
+          color 0.2s;
+      }
+      .cbtn .circle.primary,
+      .cbtn:not([disabled]) .circle.can {
+        background: var(--primary);
+        color: var(--primary-fg);
+      }
+      .cbtn[disabled] {
+        cursor: default;
+      }
+      .model {
+        flex: none;
+        font-size: 13px;
+        color: var(--muted);
+        padding: 0 8px;
+        height: 30px;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        border-radius: 15px;
+      }
+      .d-status {
+        flex: 1;
+        min-width: 0;
+        height: 44px;
+        position: relative;
+      }
+      .d-wave,
+      .d-paused {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 4px;
+        transition: opacity 0.22s;
+      }
+      .d-paused {
+        justify-content: flex-start;
+        padding-left: 8px;
+        font-size: 14px;
+        color: var(--muted);
+        opacity: 0;
+      }
+      .composer[data-phase="paused"] .d-wave {
+        opacity: 0;
+      }
+      .composer[data-phase="paused"] .d-paused {
+        opacity: 1;
+      }
+      .wave {
+        flex: 1;
+        min-width: 0;
+        height: 32px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        overflow: hidden;
+      }
+      .wave b {
+        width: 2px;
+        height: 32px;
+        border-radius: 1px;
+        background: var(--fg);
+        transform: scaleY(0.06);
+        opacity: 0.22;
+        transition:
+          transform 0.1s ease-out,
+          opacity 0.1s ease-out;
+      }
+      .d-time {
+        font-size: 13px;
+        color: var(--muted);
+        flex: none;
+      }
+      .pr-slot {
+        flex: none;
+        position: relative;
+        height: 44px;
+        width: 44px;
+        transition: width 0.24s cubic-bezier(0.2, 0.7, 0.3, 1);
+      }
+      .composer[data-phase="paused"] .pr-slot {
+        width: 104px;
+      }
+      .pr-slot > * {
+        position: absolute;
+        top: 0;
+        right: 0;
+        transition:
+          opacity 0.18s,
+          transform 0.22s;
+      }
+      .pr-slot .d-pause {
+        width: 44px;
+        height: 44px;
+        display: grid;
+        place-items: center;
+        color: var(--fg);
+      }
+      .pr-slot .d-resume {
+        top: 6px;
+        right: 6px;
+        height: 32px;
+        padding: 0 12px 0 9px;
+        border-radius: 16px;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        background: var(--danger);
+        color: var(--danger-fg);
+        font-size: 14px;
+        font-weight: 500;
+        white-space: nowrap;
+        opacity: 0;
+        transform: scale(0.85);
+        pointer-events: none;
+      }
+      .composer[data-phase="paused"] .d-pause {
+        opacity: 0;
+        transform: scale(0.8);
+        pointer-events: none;
+      }
+      .composer[data-phase="paused"] .d-resume {
+        opacity: 1;
+        transform: none;
+        pointer-events: auto;
+      }
+      .d-resume:active,
+      .d-pause:active {
+        opacity: 0.7;
+      }
+
+      /* Chat list */
+      .list-hdr {
+        display: flex;
+        align-items: center;
+        height: 56px;
+        padding: 0 6px 0 18px;
+        flex: none;
+      }
+      .list-hdr .big {
+        flex: 1;
+        font-size: 26px;
+        line-height: 32px;
+        font-weight: 700;
+      }
+      .list {
+        flex: 1;
+        overflow-y: auto;
+        padding: 4px 0;
+      }
+      .row-chat {
+        display: block;
+        width: 100%;
+        text-align: left;
+        padding: 11px 18px;
+        border-bottom: 1px solid var(--border);
+      }
+      .row-chat:active {
+        background: var(--subtle);
+      }
+      .row-chat .t {
+        font-weight: 500;
+        font-size: 15px;
+        line-height: 20px;
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .row-chat .t span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .row-chat .s {
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 16px;
+        margin-top: 1px;
+      }
+      .row-chat .p {
+        font-size: 13px;
+        color: var(--muted);
+        line-height: 18px;
+        margin-top: 3px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .rec-tag {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--danger-fg);
+      }
+      .rec-tag.paused {
+        color: var(--muted);
+      }
+      .rec-tag::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: currentColor;
+      }
+
+      /* Launcher */
+      #s-home {
+        background: linear-gradient(170deg, #2b3a4f 0%, #1b2534 45%, #121722 100%);
+        color: #fff;
+      }
+      .clock {
+        padding: 40px 24px 0;
+        font-size: 64px;
+        line-height: 64px;
+        font-weight: 400;
+        letter-spacing: -1px;
+      }
+      .date {
+        padding: 6px 26px 0;
+        font-size: 15px;
+        opacity: 0.85;
+      }
+      .apps {
+        margin-top: auto;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 18px 6px;
+        padding: 0 14px 18px;
+      }
+      .dock {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+        padding: 12px 14px 14px;
+        margin: 0 10px 6px;
+        border-radius: 28px;
+        background: rgb(255 255 255 / 0.1);
+      }
+      .app {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        line-height: 14px;
+        color: #fff;
+      }
+      .app .ico {
+        width: 54px;
+        height: 54px;
+        border-radius: 17px;
+        display: grid;
+        place-items: center;
+        color: #fff;
+        transition: transform 0.12s;
+      }
+      .app:active .ico {
+        transform: scale(0.92);
+      }
+      .dock .app > span:not(.ico) {
+        display: none;
+      }
+      .search-pill {
+        margin: 0 18px 12px;
+        height: 46px;
+        border-radius: 23px;
+        background: rgb(255 255 255 / 0.14);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 16px;
+        font-size: 15px;
+        color: rgb(255 255 255 / 0.75);
+      }
+
+      /* Another app: a browser */
+      #s-other {
+        background: #fdfcfa;
+        color: #1c1917;
+      }
+      .br-bar {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        background: #f3f1ec;
+        border-bottom: 1px solid #e7e3da;
+      }
+      .br-url {
+        flex: 1;
+        min-width: 0;
+        height: 36px;
+        border-radius: 18px;
+        background: #fff;
+        border: 1px solid #e7e3da;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 12px;
+        font:
+          400 14px/1 system-ui,
+          sans-serif;
+        color: #57534e;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .br-tabs {
+        width: 26px;
+        height: 26px;
+        border: 2px solid #57534e;
+        border-radius: 6px;
+        display: grid;
+        place-items: center;
+        font:
+          600 12px/1 system-ui,
+          sans-serif;
+        color: #57534e;
+      }
+      .br-page {
+        flex: 1;
+        overflow-y: auto;
+        padding: 18px 20px 40px;
+        font:
+          400 16px/26px Georgia,
+          "Times New Roman",
+          serif;
+      }
+      .br-page h1 {
+        font:
+          700 26px/32px Georgia,
+          serif;
+        margin: 6px 0 6px;
+      }
+      .br-page .meta {
+        font:
+          400 13px/18px system-ui,
+          sans-serif;
+        color: #78716c;
+        margin-bottom: 14px;
+      }
+      .br-page .hero {
+        height: 170px;
+        border-radius: 14px;
+        overflow: hidden;
+        margin: 4px 0 16px;
+        background: #e9dfd0;
+      }
+      .br-page .hero svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .br-page h2 {
+        font:
+          700 19px/26px Georgia,
+          serif;
+        margin: 20px 0 6px;
+      }
+      .br-page li {
+        margin: 4px 0;
+      }
+
+      /* Notification shade */
+      .shade-back {
+        position: absolute;
+        z-index: 50;
+        inset: 0;
+        background: rgb(0 0 0 / 0.45);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.25s;
+      }
+      .shade {
+        position: absolute;
+        z-index: 51;
+        left: 0;
+        right: 0;
+        top: 0;
+        padding: 34px 12px 14px;
+        background: #1f1f23;
+        color: #f4f4f5;
+        border-radius: 0 0 28px 28px;
+        transform: translateY(-105%);
+        transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      #phone[data-shade="open"] .shade {
+        transform: none;
+      }
+      #phone[data-shade="open"] .shade-back {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .qs {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        margin: 6px 4px 14px;
+      }
+      .qs span {
+        height: 52px;
+        border-radius: 18px;
+        background: #2e2e34;
+        display: grid;
+        place-items: center;
+        color: #d4d4d8;
+      }
+      .qs span.on {
+        background: #c7d2fe;
+        color: #1e1b4b;
+      }
+      .notif {
+        background: #2a2a30;
+        border-radius: 20px;
+        padding: 12px 14px 6px;
+      }
+      .n-body {
+        display: block;
+        width: 100%;
+        text-align: left;
+      }
+      .n-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        line-height: 16px;
+        color: #a1a1aa;
+      }
+      .n-app {
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: #f4f4f5;
+        color: #111;
+        display: grid;
+        place-items: center;
+      }
+      .n-title {
+        font-size: 15px;
+        font-weight: 500;
+        margin-top: 6px;
+      }
+      .n-text {
+        font-size: 14px;
+        color: #d4d4d8;
+        margin-top: 1px;
+      }
+      .n-actions {
+        display: flex;
+        gap: 4px;
+        margin-top: 6px;
+      }
+      .n-actions button {
+        height: 40px;
+        padding: 0 12px;
+        border-radius: 20px;
+        font-size: 14px;
+        font-weight: 500;
+        color: #c7d2fe;
+      }
+      .n-actions button:active {
+        background: rgb(255 255 255 / 0.08);
+      }
+      .n-none {
+        font-size: 14px;
+        color: #a1a1aa;
+        text-align: center;
+        padding: 10px;
+      }
+
+      /* ── Overlay: bubble, dismiss target, caption, toast ─────────────── */
+      .overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+        pointer-events: none;
+      }
+      .bub {
+        position: absolute;
+        left: 0;
+        top: 0;
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        pointer-events: auto;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        opacity: 0;
+        transform: scale(0.4);
+        transition:
+          opacity 0.2s,
+          transform 0.24s cubic-bezier(0.2, 1.3, 0.4, 1),
+          left 0.26s cubic-bezier(0.2, 0.8, 0.2, 1),
+          top 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      .bub.on {
+        opacity: 1;
+        transform: none;
+      }
+      .bub.dragging {
+        transition:
+          opacity 0.2s,
+          transform 0.2s;
+      }
+      .bub.dragging .b-main,
+      .bub.dragging .cap {
+        box-shadow: 0 16px 36px rgb(0 0 0 / 0.3);
+      }
+      .bub[data-side="right"] {
+        flex-direction: row-reverse;
+      }
+      .b-col {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+      }
+      .b-main {
+        position: relative;
+        width: 56px;
+        height: 56px;
+        border-radius: 28px;
+        background: var(--card);
+        box-shadow: var(--float-shadow);
+        display: grid;
+        place-items: center;
+        color: var(--fg);
+      }
+      .b-ring {
+        position: absolute;
+        inset: -5px;
+        width: 66px;
+        height: 66px;
+        pointer-events: none;
+        transition: transform 0.1s ease-out;
+      }
+      .b-ring circle {
+        fill: none;
+        stroke-width: 3;
+      }
+      .b-ring .track {
+        stroke: var(--danger-fg);
+        transition:
+          stroke 0.25s,
+          opacity 0.25s;
+      }
+      .b-ring .arc {
+        stroke: var(--primary);
+        stroke-linecap: round;
+        stroke-dasharray: 0 999;
+        transition: stroke-dasharray 0.25s linear;
+        transform: rotate(-90deg);
+        transform-origin: 33px 33px;
+      }
+      .bub[data-phase="paused"] .b-ring .track {
+        stroke: var(--border);
+      }
+      .b-badge {
+        position: absolute;
+        right: -2px;
+        bottom: -2px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: var(--fg);
+        color: var(--screen);
+        display: grid;
+        place-items: center;
+        opacity: 0;
+        transform: scale(0.5);
+        transition:
+          opacity 0.2s,
+          transform 0.2s;
+      }
+      .bub[data-phase="paused"] .b-badge {
+        opacity: 1;
+        transform: none;
+      }
+      .b-time {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 20px;
+        padding: 0 7px;
+        border-radius: 10px;
+        background: var(--card);
+        box-shadow: 0 1px 4px rgb(0 0 0 / 0.14);
+        font-size: 11px;
+        color: var(--fg);
+      }
+      .b-time .dot,
+      .cap .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: var(--danger-fg);
+        transition: opacity 0.2s;
+      }
+      .bub[data-phase="paused"] .b-time .dot {
+        display: none;
+      }
+      .bub[data-phase="paused"] .b-time {
+        color: var(--muted);
+      }
+      .b-sats {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 6px;
+      }
+      .b-sat {
+        width: 44px;
+        height: 44px;
+        border-radius: 22px;
+        background: var(--card);
+        box-shadow: var(--float-shadow);
+        display: grid;
+        place-items: center;
+        color: var(--fg);
+        transition:
+          background 0.2s,
+          color 0.2s,
+          transform 0.12s;
+      }
+      .b-sat:active,
+      .b-main:active {
+        transform: scale(0.94);
+      }
+      .bub[data-phase="paused"] .b-sat.toggle {
+        background: var(--danger);
+        color: var(--danger-fg);
+      }
+      .b-sat.send {
+        background: var(--primary);
+        color: var(--primary-fg);
+      }
+      /* Variant C: a capsule flush with the edge */
+      .cap {
+        position: relative;
+        display: flex;
+        align-items: center;
+        height: 44px;
+        background: var(--card);
+        box-shadow: var(--float-shadow);
+        overflow: hidden;
+      }
+      .bub[data-side="right"] .cap {
+        border-radius: 22px 0 0 22px;
+        flex-direction: row-reverse;
+        padding-right: 2px;
+      }
+      .bub[data-side="left"] .cap {
+        border-radius: 0 22px 22px 0;
+        padding-left: 2px;
+      }
+      .cap-main {
+        height: 44px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 12px;
+        font-size: 13px;
+        color: var(--fg);
+      }
+      .cap-sep {
+        width: 1px;
+        height: 22px;
+        background: var(--border);
+      }
+      .cap-sat {
+        width: 44px;
+        height: 44px;
+        display: grid;
+        place-items: center;
+        color: var(--fg);
+      }
+      .cap-sat .in {
+        width: 32px;
+        height: 32px;
+        border-radius: 16px;
+        display: grid;
+        place-items: center;
+        transition:
+          background 0.2s,
+          color 0.2s;
+      }
+      .bub[data-phase="paused"] .cap-sat .in {
+        background: var(--danger);
+        color: var(--danger-fg);
+      }
+      .bub[data-phase="paused"] .cap .dot {
+        display: none;
+      }
+      .cap-p {
+        display: none;
+        color: var(--muted);
+      }
+      .bub[data-phase="paused"] .cap-p {
+        display: block;
+      }
+      .bub[data-phase="paused"] .cap-main {
+        color: var(--muted);
+      }
+      .cap-bar {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        height: 2px;
+        width: calc(var(--p, 0) * 100%);
+        background: var(--primary);
+        transition: width 0.25s linear;
+      }
+
+      .dismiss {
+        position: absolute;
+        left: 50%;
+        bottom: 64px;
+        width: 60px;
+        height: 60px;
+        margin-left: -30px;
+        border-radius: 30px;
+        background: rgb(24 24 27 / 0.7);
+        color: #fff;
+        display: grid;
+        place-items: center;
+        opacity: 0;
+        transform: translateY(30px) scale(0.7);
+        transition:
+          opacity 0.2s,
+          transform 0.2s,
+          background 0.15s;
+      }
+      .dismiss.on {
+        opacity: 1;
+        transform: none;
+      }
+      .dismiss.hot {
+        background: var(--danger-fg);
+        transform: scale(1.18);
+      }
+      .caption {
+        position: absolute;
+        left: 0;
+        top: 0;
+        max-width: 210px;
+        padding: 8px 12px;
+        border-radius: 14px;
+        background: var(--inverse);
+        color: var(--inverse-fg);
+        font-size: 13px;
+        line-height: 18px;
+        box-shadow: 0 6px 18px rgb(0 0 0 / 0.2);
+        opacity: 0;
+        transform: translateY(4px);
+        transition:
+          opacity 0.2s,
+          transform 0.2s;
+      }
+      .caption.on {
+        opacity: 1;
+        transform: none;
+      }
+      .toast {
+        position: absolute;
+        left: 12px;
+        right: 12px;
+        bottom: 34px;
+        min-height: 48px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 6px 0 16px;
+        border-radius: 14px;
+        background: var(--inverse);
+        color: var(--inverse-fg);
+        font-size: 14px;
+        box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+        opacity: 0;
+        transform: translateY(16px);
+        transition:
+          opacity 0.2s,
+          transform 0.2s;
+        pointer-events: none;
+      }
+      .toast.on {
+        opacity: 1;
+        transform: none;
+        pointer-events: auto;
+      }
+      .toast span {
+        flex: 1;
+        min-width: 0;
+      }
+      .toast button {
+        height: 40px;
+        padding: 0 12px;
+        border-radius: 10px;
+        font-weight: 500;
+        color: var(--inverse-accent);
+      }
+      #phone[data-screen="chat"] .toast {
+        bottom: 96px;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition-duration: 0s !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="phone" data-theme="light" data-screen="chat" data-shade="closed">
+      <div class="statusbar" id="statusbar" role="button" aria-label="Benachrichtigungen">
+        <span class="tnum">14:32</span>
+        <span class="sb-right">
+          <span class="sb-mic" data-icon="micSmall"></span>
+          <span class="privacy" title="Mikrofon aktiv"></span>
+          <span data-icon="wifi"></span><span data-icon="battery"></span>
+        </span>
+      </div>
+
+      <section class="screen on" id="s-chat" aria-labelledby="chat-title">
+        <header class="hdr">
+          <button class="icon-btn" data-act="back" data-i18n-label="back">
+            <span data-icon="chevronLeft"></span>
+          </button>
+          <div class="hdr-title">
+            <div class="t" id="chat-title"></div>
+            <div class="s" id="chat-sub"></div>
+          </div>
+          <button class="icon-btn" data-i18n-label="more"><span data-icon="more"></span></button>
+        </header>
+        <div class="feed" id="feed" aria-live="polite"></div>
+        <div class="composer-wrap">
+          <div class="composer" id="composer" data-mode="idle" data-phase="recording">
+            <div class="ctop editor-slot" id="editor-slot"></div>
+            <div class="ctop dict-slot">
+              <div class="dict-content" id="dict-content" role="button" tabindex="0"></div>
+            </div>
+            <div class="rows">
+              <div class="row idle-row">
+                <button class="cbtn" data-i18n-label="attach">
+                  <span data-icon="plus"></span>
+                </button>
+                <div class="grow" id="inline-slot">
+                  <textarea class="draft" id="draft" rows="1"></textarea>
+                </div>
+                <span class="model">Opus 5.5 <span data-icon="chevronDown"></span></span>
+                <button class="cbtn" id="mic" data-i18n-label="startDictation">
+                  <span data-icon="mic"></span>
+                </button>
+                <button class="cbtn" id="send-idle" disabled data-i18n-label="send">
+                  <span class="circle"><span data-icon="arrowUp"></span></span>
+                </button>
+              </div>
+              <div class="row dict-row">
+                <button class="cbtn" id="d-cancel" data-i18n-label="discard">
+                  <span data-icon="x"></span>
+                </button>
+                <div class="d-status" id="d-status" role="status">
+                  <div class="d-wave">
+                    <div class="wave" id="wave"></div>
+                    <span class="d-time tnum" id="d-time">0:00</span>
+                  </div>
+                  <div class="d-paused" id="d-paused"></div>
+                </div>
+                <div class="pr-slot">
+                  <button class="d-pause" id="d-pause" data-i18n-label="pauseAria">
+                    <span data-icon="pause"></span>
+                  </button>
+                  <button class="d-resume" id="d-resume">
+                    <span data-icon="micSmall"></span><span data-i18n="resume"></span>
+                  </button>
+                </div>
+                <button class="cbtn" id="d-send" data-i18n-label="sendVoice">
+                  <span class="circle primary"><span data-icon="arrowUp"></span></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="screen" id="s-list">
+        <header class="list-hdr">
+          <div class="big">Chats</div>
+          <button class="icon-btn" data-i18n-label="search">
+            <span data-icon="search"></span>
+          </button>
+          <button class="icon-btn" data-i18n-label="newChat">
+            <span data-icon="compose"></span>
+          </button>
+        </header>
+        <div class="list" id="list"></div>
+      </section>
+
+      <section class="screen" id="s-home">
+        <div class="clock tnum">14:32</div>
+        <div class="date" data-i18n="date"></div>
+        <div class="apps" id="apps"></div>
+        <div class="search-pill">
+          <span data-icon="search"></span><span data-i18n="search"></span>
+        </div>
+        <div class="dock" id="dock"></div>
+      </section>
+
+      <section class="screen" id="s-other">
+        <div class="br-bar">
+          <div class="br-url"><span data-icon="lock"></span><span data-i18n="url"></span></div>
+          <span class="br-tabs">2</span>
+        </div>
+        <article class="br-page" id="article"></article>
+      </section>
+
+      <div class="overlay" id="overlay">
+        <div class="bub" id="bub" data-side="right" data-phase="recording"></div>
+        <div class="dismiss" id="dismiss"><span data-icon="x"></span></div>
+        <div class="caption" id="caption" role="status" aria-live="polite"></div>
+        <div class="toast" id="toast" role="status" aria-live="polite">
+          <span id="toast-text"></span><button id="toast-undo" data-i18n="undo"></button>
+        </div>
+      </div>
+
+      <div class="shade-back" id="shade-back"></div>
+      <div class="shade" id="shade" aria-hidden="true">
+        <div class="qs">
+          <span class="on" data-icon="wifi"></span><span data-icon="bluetooth"></span
+          ><span data-icon="moon"></span><span data-icon="flash"></span>
+        </div>
+        <div id="notif-slot"></div>
+      </div>
+
+      <nav class="navbar"><button id="home-btn" data-i18n-label="home"></button></nav>
+    </div>
+
+    <script type="module">
+      import { startPrototype } from "./proto.js";
+
+      /* ── Icons (24px grid, stroke) ─────────────────────────────────────── */
+      const P = {
+        mic: '<rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 10.5a6.5 6.5 0 0 0 13 0M12 17v4"/>',
+        micSmall:
+          '<rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 10.5a6.5 6.5 0 0 0 13 0M12 17v4"/>',
+        pause:
+          '<rect x="6.5" y="5" width="3.6" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.2" fill="currentColor" stroke="none"/>',
+        arrowUp: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+        x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+        plus: '<path d="M12 5v14M5 12h14"/>',
+        chevronLeft: '<path d="M15 18l-6-6 6-6"/>',
+        chevronDown: '<path d="M7 10l5 5 5-5"/>',
+        more: '<circle cx="5.5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="18.5" cy="12" r="1.4" fill="currentColor"/>',
+        search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+        compose:
+          '<path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/><path d="M17.5 3.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/>',
+        lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+        wifi: '<path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/>',
+        battery:
+          '<rect x="2" y="7" width="18" height="10" rx="2.5"/><rect x="4" y="9" width="12" height="6" rx="1" fill="currentColor" stroke="none"/><path d="M22 10.5v3"/>',
+        bluetooth: '<path d="M7 7l10 10-5 5V2l5 5L7 17"/>',
+        moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+        flash: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+        globe:
+          '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+        mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/>',
+        calendar:
+          '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+        image:
+          '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
+        pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+        note: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
+        clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+        gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+        phone:
+          '<path d="M5 3.5h3.5l1.8 4.6-2.3 1.4a11 11 0 0 0 6.5 6.5l1.4-2.3 4.6 1.8V19a2 2 0 0 1-2 2A16.5 16.5 0 0 1 3 5.5a2 2 0 0 1 2-2z"/>',
+        chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+        camera: '<path d="M4 7.5h3.5L9.5 5h5l2 2.5H20V19H4z"/><circle cx="12" cy="13" r="3.5"/>',
+        work: '<path d="M4 6h16M4 12h10M4 18h7"/>',
+      };
+      const T3_MARK =
+        '<svg viewBox="7 29 111 74" aria-hidden="true"><path fill="currentColor" d="M33.4509 93V47.56H15.5309V37H64.3309V47.56H46.4109V93H33.4509ZM86.7253 93.96C82.832 93.96 78.9653 93.4533 75.1253 92.44C71.2853 91.3733 68.032 89.88 65.3653 87.96L70.4053 78.04C72.5386 79.5867 75.0186 80.8133 77.8453 81.72C80.672 82.6267 83.5253 83.08 86.4053 83.08C89.6586 83.08 92.2186 82.44 94.0853 81.16C95.952 79.88 96.8853 78.12 96.8853 75.88C96.8853 73.7467 96.0586 72.0667 94.4053 70.84C92.752 69.6133 90.0853 69 86.4053 69H80.4853V60.44L96.0853 42.76L97.5253 47.4H68.1653V37H107.365V45.4L91.8453 63.08L85.2853 59.32H89.0453C95.9253 59.32 101.125 60.8667 104.645 63.96C108.165 67.0533 109.925 71.0267 109.925 75.88C109.925 79.0267 109.099 81.9867 107.445 84.76C105.792 87.48 103.259 89.6933 99.8453 91.4C96.432 93.1067 92.0586 93.96 86.7253 93.96Z"/></svg>';
+      const SIZES = {
+        micSmall: 16,
+        battery: 18,
+        wifi: 16,
+        chevronDown: 14,
+        lock: 14,
+        pause: 20,
+        more: 20,
+      };
+      function ic(name, size = SIZES[name] ?? 20, sw = 1.9) {
+        return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name]}</svg>`;
+      }
+
+      /* ── Copy, German and English ──────────────────────────────────────── */
+      const STR = {
+        de: {
+          chatTitle: "Voice-Bubble entwerfen",
+          chatSub: "t3code · Opus 5.5",
+          placeholder: "Nachricht an Claude",
+          back: "Zurück",
+          more: "Mehr",
+          attach: "Anhängen",
+          startDictation: "Diktat starten",
+          send: "Senden",
+          sendVoice: "Sprachnachricht senden",
+          discard: "Diktat verwerfen",
+          pauseAria: "Diktat pausieren",
+          resume: "Weiter",
+          resumeAria: "Weitersprechen",
+          paused: "Pausiert",
+          recording: "Nimmt auf",
+          editText: "Text bearbeiten",
+          part: "Stück {n}",
+          search: "Suchen",
+          newChat: "Neuer Chat",
+          home: "Startbildschirm",
+          bubbleOpen: "Zurück zum Chat {chat}",
+          capStill: "Nimmt weiter auf",
+          capPaused: "Pausiert",
+          capPausedPart: "Pausiert · Stück {n} wird abgeschrieben",
+          capResumed: "Nimmt wieder auf",
+          capAllDone: "Alles abgeschrieben",
+          discarded: "Diktat verworfen",
+          sentTo: "Gesendet an „{chat}“",
+          undo: "Rückgängig",
+          elsewhere: "Das Diktat läuft schon in „{chat}“",
+          dictation: "Diktat",
+          notifPaused: "Pausiert · {n} {parts}",
+          partOne: "Stück",
+          partMany: "Stücke",
+          notifNone: "Keine Benachrichtigungen",
+          notifShade: "Benachrichtigungen",
+          date: "Montag, 21. Dezember",
+          url: "rezepte.beispiel.de/kuerbissuppe",
+          readFiles: "Hat 4 Dateien gelesen",
+          reply: "Verstanden. Ich baue Pause, Weiter und die Bubble so ein.",
+          apps: [
+            "Browser",
+            "Mail",
+            "Kalender",
+            "Fotos",
+            "Karten",
+            "Notizen",
+            "Uhr",
+            "Einstellungen",
+          ],
+          dock: ["Telefon", "Nachrichten", "Kamera", "T3 Code"],
+          seed: [
+            [
+              "user",
+              "Schau dir bitte den Diktat-Modus auf dem Handy an. Ich will beim Reden zwischendurch woanders hinklicken können.",
+            ],
+            ["work"],
+            [
+              "assistant",
+              "Klar. Heute läuft eine Aufnahme am Stück. Verlässt du den Chat, zeigt die App am rechten Rand eine kleine Pille mit der Zeit, außerhalb der App nur die Aufnahme-Benachrichtigung. Erzähl mir per Sprache, wie es sein soll.",
+            ],
+          ],
+          script: [
+            "Wenn ich die App verlasse, soll die Aufnahme als kleine Bubble weiterlaufen.",
+            "Tippe ich auf die Bubble, lande ich wieder genau in diesem Chat.",
+            "Mit Pause kann ich kurz woanders hinklicken und danach einfach weitersprechen.",
+            "Die einzelnen Stücke werden im Hintergrund schon abgeschrieben.",
+            "Und absenden kann ich trotzdem jederzeit direkt.",
+          ],
+          chats: [
+            [
+              "c2",
+              "Staging-Gate: Android-Build rot",
+              "zugline · 12 Min.",
+              "Der Gradle-Daemon ist auf debian-nils ausgegangen, neuer Lauf auf dem PC.",
+            ],
+            [
+              "c3",
+              "Rezeptimport aus Fotos",
+              "brodelbuch · 1 Std.",
+              "Drei Rezepte importiert, eins braucht noch Mengen.",
+            ],
+            [
+              "c4",
+              "Fleet: RAM-Grenze pro Host",
+              "home · gestern",
+              "fleet run any wählt jetzt den Knoten mit dem meisten freien RAM.",
+            ],
+            [
+              "c5",
+              "Wochenrückblick Analytics",
+              "gils-analytics · Fr.",
+              "Die Zahlen für KW 51 liegen im Wiki.",
+            ],
+          ],
+          otherReply: "Ich habe den Lauf neu gestartet, er ist jetzt grün.",
+          article:
+            '<div class="meta">Rezepte · 25 Min. · 4 Portionen</div><h1>Kürbissuppe mit Ingwer</h1><div class="hero"><svg viewBox="0 0 340 170" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="340" height="170" fill="#e9dfd0"/><rect y="118" width="340" height="52" fill="#d9ccb8"/><ellipse cx="170" cy="96" rx="112" ry="52" fill="#fbfaf7"/><ellipse cx="170" cy="90" rx="92" ry="38" fill="#e8892f"/><path d="M128 88c18-14 52-12 66 2s40 10 50-4" fill="none" stroke="#fbf3e6" stroke-width="5" stroke-linecap="round"/><g fill="#5f7a3a"><ellipse cx="150" cy="78" rx="4" ry="2.5"/><ellipse cx="196" cy="98" rx="4" ry="2.5"/><ellipse cx="176" cy="74" rx="4" ry="2.5"/></g><rect x="268" y="60" width="10" height="70" rx="5" fill="#b08a5c" transform="rotate(18 273 95)"/></svg></div><p>Eine cremige Suppe für kalte Tage: Hokkaido muss nicht geschält werden, der Ingwer gibt ihr Schärfe, ein Schuss Kokosmilch macht sie rund.</p><h2>Zutaten</h2><ul><li>1 Hokkaido-Kürbis (ca. 1 kg)</li><li>1 Zwiebel</li><li>1 Stück Ingwer (daumengroß)</li><li>800 ml Gemüsebrühe</li><li>200 ml Kokosmilch</li><li>Salz, Pfeffer, Kürbiskerne</li></ul><h2>Zubereitung</h2><p>Kürbis entkernen und würfeln, Zwiebel und Ingwer fein hacken. Alles in etwas Öl kurz anschwitzen, mit Brühe ablöschen und zugedeckt weich köcheln.</p><p>Kokosmilch zugeben, fein pürieren und abschmecken. Mit gerösteten Kürbiskernen servieren.</p><h2>Tipp</h2><p>Die Suppe lässt sich gut einfrieren. Beim Aufwärmen etwas Wasser zugeben.</p>',
+        },
+        en: {
+          chatTitle: "Design the voice bubble",
+          chatSub: "t3code · Opus 5.5",
+          placeholder: "Message Claude",
+          back: "Back",
+          more: "More",
+          attach: "Attach",
+          startDictation: "Start dictation",
+          send: "Send",
+          sendVoice: "Send voice message",
+          discard: "Discard dictation",
+          pauseAria: "Pause dictation",
+          resume: "Resume",
+          resumeAria: "Resume dictation",
+          paused: "Paused",
+          recording: "Recording",
+          editText: "Edit text",
+          part: "Part {n}",
+          search: "Search",
+          newChat: "New chat",
+          home: "Home screen",
+          bubbleOpen: "Back to chat {chat}",
+          capStill: "Still recording",
+          capPaused: "Paused",
+          capPausedPart: "Paused · transcribing part {n}",
+          capResumed: "Recording again",
+          capAllDone: "All transcribed",
+          discarded: "Dictation discarded",
+          sentTo: "Sent to “{chat}”",
+          undo: "Undo",
+          elsewhere: "Already dictating in “{chat}”",
+          dictation: "Dictation",
+          notifPaused: "Paused · {n} {parts}",
+          partOne: "part",
+          partMany: "parts",
+          notifNone: "No notifications",
+          notifShade: "Notifications",
+          date: "Monday, December 21",
+          url: "recipes.example.com/pumpkin-soup",
+          readFiles: "Read 4 files",
+          reply: "Got it. I will build pause, resume and the bubble like that.",
+          apps: ["Browser", "Mail", "Calendar", "Photos", "Maps", "Notes", "Clock", "Settings"],
+          dock: ["Phone", "Messages", "Camera", "T3 Code"],
+          seed: [
+            [
+              "user",
+              "Please look at dictation on the phone. While I talk I want to tap around elsewhere.",
+            ],
+            ["work"],
+            [
+              "assistant",
+              "Sure. Today a recording runs in one go. When you leave the chat, the app shows a small pill with the time at the right edge; outside the app there is only the recording notification. Tell me by voice how it should work.",
+            ],
+          ],
+          script: [
+            "When I leave the app, the recording should keep going as a small bubble.",
+            "Tapping the bubble takes me straight back to this chat.",
+            "With pause I can tap around elsewhere and simply keep talking afterwards.",
+            "Each part is already transcribed in the background.",
+            "And I can still send right away at any time.",
+          ],
+          chats: [
+            [
+              "c2",
+              "Staging gate: Android build red",
+              "zugline · 12 min",
+              "The Gradle daemon ran out of memory on debian-nils, new run on the PC.",
+            ],
+            [
+              "c3",
+              "Recipe import from photos",
+              "brodelbuch · 1 h",
+              "Three recipes imported, one still needs amounts.",
+            ],
+            [
+              "c4",
+              "Fleet: RAM limit per host",
+              "home · yesterday",
+              "fleet run any now picks the node with the most free RAM.",
+            ],
+            [
+              "c5",
+              "Weekly analytics review",
+              "gils-analytics · Fri",
+              "The numbers for week 51 are in the wiki.",
+            ],
+          ],
+          otherReply: "I restarted the run, it is green now.",
+          article:
+            '<div class="meta">Recipes · 25 min · serves 4</div><h1>Pumpkin soup with ginger</h1><div class="hero"><svg viewBox="0 0 340 170" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="340" height="170" fill="#e9dfd0"/><rect y="118" width="340" height="52" fill="#d9ccb8"/><ellipse cx="170" cy="96" rx="112" ry="52" fill="#fbfaf7"/><ellipse cx="170" cy="90" rx="92" ry="38" fill="#e8892f"/><path d="M128 88c18-14 52-12 66 2s40 10 50-4" fill="none" stroke="#fbf3e6" stroke-width="5" stroke-linecap="round"/><g fill="#5f7a3a"><ellipse cx="150" cy="78" rx="4" ry="2.5"/><ellipse cx="196" cy="98" rx="4" ry="2.5"/><ellipse cx="176" cy="74" rx="4" ry="2.5"/></g><rect x="268" y="60" width="10" height="70" rx="5" fill="#b08a5c" transform="rotate(18 273 95)"/></svg></div><p>A creamy soup for cold days: red kuri squash needs no peeling, ginger gives it bite, a splash of coconut milk rounds it off.</p><h2>Ingredients</h2><ul><li>1 red kuri squash (about 1 kg)</li><li>1 onion</li><li>1 piece of ginger (thumb-sized)</li><li>800 ml vegetable stock</li><li>200 ml coconut milk</li><li>Salt, pepper, pumpkin seeds</li></ul><h2>Method</h2><p>Seed and dice the squash, chop onion and ginger finely. Sweat everything in a little oil, add the stock and simmer covered until soft.</p><p>Add the coconut milk, blend until smooth and season. Serve with toasted pumpkin seeds.</p><h2>Tip</h2><p>The soup freezes well. Add a little water when reheating.</p>',
+        },
+      };
+      const params = new URLSearchParams(location.search);
+      function initialLanguage() {
+        const asked = params.get("lang");
+        if (asked === "de" || asked === "en") return asked;
+        for (const l of navigator.languages ?? [navigator.language]) {
+          if (/^de/i.test(l)) return "de";
+          if (/^en/i.test(l)) return "en";
+        }
+        const zone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+        return /Berlin|Vienna|Zurich|Busingen|Vaduz/.test(zone) ? "de" : "en";
+      }
+      let lang = initialLanguage();
+      const t = (key, vars = {}) =>
+        String(STR[lang][key]).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+      const fmt = (secs) => {
+        const s = Math.max(0, Math.floor(secs));
+        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+      };
+
+      /* ── State ─────────────────────────────────────────────────────────── */
+      const $ = (id) => document.getElementById(id);
+      const phone = $("phone");
+      const APP_SCREENS = new Set(["chat", "list"]);
+      const VOICE_CHAT = "voice";
+      let variant = "a";
+      let state;
+      let pieceSeq = 0;
+      let messageSeq = 0;
+      let allPieces = [];
+
+      function newPiece(secs = 0) {
+        const piece = {
+          id: pieceSeq,
+          script: pieceSeq,
+          secs,
+          status: "recording",
+          progress: 0,
+          duration: 0,
+          fresh: false,
+        };
+        pieceSeq += 1;
+        allPieces.push(piece);
+        return piece;
+      }
+      function scriptText(piece) {
+        return STR[lang].script[piece.script % STR[lang].script.length];
+      }
+      function liveWords(piece) {
+        const words = scriptText(piece).split(" ");
+        return words.slice(0, Math.min(words.length, Math.floor(piece.secs * 2.4))).join(" ");
+      }
+      function startTranscribing(piece) {
+        piece.status = "transcribing";
+        piece.progress = 0;
+        piece.duration = 1.6 + piece.secs * 0.09;
+      }
+      function seedMessages() {
+        const voice = STR[lang].seed.map(([role, text]) => ({
+          id: messageSeq++,
+          role,
+          text,
+          replied: true,
+        }));
+        const others = Object.fromEntries(
+          STR[lang].chats.map(([id, , , preview]) => [
+            id,
+            [
+              {
+                id: messageSeq++,
+                role: "user",
+                text: lang === "de" ? "Wie sieht es aus?" : "How does it look?",
+                replied: true,
+              },
+              { id: messageSeq++, role: "assistant", text: preview },
+            ],
+          ]),
+        );
+        return { [VOICE_CHAT]: voice, ...others };
+      }
+
+      function seed(key) {
+        pieceSeq = 0;
+        allPieces = [];
+        const base = {
+          screen: "chat",
+          lastApp: "chat",
+          chatId: VOICE_CHAT,
+          session: null,
+          overlay: true,
+          shade: false,
+          drafts: {},
+          messages: seedMessages(),
+          bubble: { side: "right", y: 0.56 },
+          editMarkers: [],
+        };
+        if (key === "mid") {
+          const parts = [newPiece(18), newPiece(23), newPiece(14)];
+          parts[0].status = parts[1].status = "done";
+          startTranscribing(parts[2]);
+          parts[2].progress = 0.35;
+          state = {
+            ...base,
+            screen: "other",
+            session: { chatId: VOICE_CHAT, phase: "paused", prefix: "", pieces: parts },
+          };
+        } else {
+          state = {
+            ...base,
+            session: {
+              chatId: VOICE_CHAT,
+              phase: "recording",
+              prefix: "",
+              pieces: [newPiece(3.4)],
+            },
+          };
+        }
+        hideToast();
+        renderAll();
+        if (key === "mid")
+          setTimeout(() => showCaption(`${t("capPaused")} · ${t("chatTitle")}`), 350);
+      }
+
+      const session = () => state.session;
+      const currentPiece = () => session()?.pieces.at(-1);
+      const totalSecs = (s = session()) => (s ? s.pieces.reduce((sum, p) => sum + p.secs, 0) : 0);
+      const chatTitle = (id) =>
+        id === VOICE_CHAT ? t("chatTitle") : (STR[lang].chats.find((c) => c[0] === id)?.[1] ?? "");
+      const isRecording = () => session()?.phase === "recording";
+      const bubbleVisible = () => {
+        const s = session();
+        if (!s) return false;
+        if (state.screen === "chat" && state.chatId === s.chatId) return false;
+        return APP_SCREENS.has(state.screen) || state.overlay;
+      };
+
+      /* ── Actions ───────────────────────────────────────────────────────── */
+      function go(screen) {
+        const before = bubbleVisible();
+        state.screen = screen;
+        if (APP_SCREENS.has(screen)) state.lastApp = screen;
+        closeShade(false);
+        renderAll();
+        const s = session();
+        if (s && !before && bubbleVisible()) {
+          showCaption(
+            `${s.phase === "recording" ? t("capStill") : t("capPaused")} · ${chatTitle(s.chatId)}`,
+          );
+        }
+      }
+      function openChat(id) {
+        state.chatId = id;
+        go("chat");
+      }
+
+      function startDictation() {
+        const s = session();
+        if (s && s.chatId !== state.chatId) {
+          showToast(t("elsewhere", { chat: chatTitle(s.chatId) }), null);
+          return;
+        }
+        if (s) {
+          resume();
+          return;
+        }
+        const prefix = (state.drafts[state.chatId] ?? "").trim();
+        state.drafts[state.chatId] = "";
+        state.session = { chatId: state.chatId, phase: "recording", prefix, pieces: [newPiece()] };
+        renderAll();
+      }
+      function pause() {
+        const s = session();
+        if (!s || s.phase !== "recording") return;
+        const piece = currentPiece();
+        if (piece.secs < 1.2) s.pieces.pop();
+        else startTranscribing(piece);
+        s.phase = "paused";
+        renderAll();
+        if (bubbleVisible())
+          showCaption(
+            piece.secs < 1.2 ? t("capPaused") : t("capPausedPart", { n: s.pieces.length }),
+          );
+      }
+      function resume() {
+        const s = session();
+        if (!s || s.phase !== "paused") return;
+        s.pieces.push(newPiece());
+        s.phase = "recording";
+        renderAll();
+        if (bubbleVisible()) showCaption(t("capResumed"));
+      }
+      function toggle() {
+        isRecording() ? pause() : resume();
+      }
+
+      function send(fromOutside) {
+        const s = session();
+        if (!s) return;
+        if (s.phase === "recording") {
+          const piece = currentPiece();
+          if (piece.secs < 1.2) s.pieces.pop();
+          else startTranscribing(piece);
+        }
+        const message = {
+          id: messageSeq++,
+          role: "user",
+          prefix: s.prefix,
+          pieces: s.pieces,
+          fresh: true,
+        };
+        state.messages[s.chatId].push(message);
+        state.session = null;
+        renderAll();
+        if (fromOutside) {
+          showToast(t("sentTo", { chat: chatTitle(s.chatId) }), () => {
+            state.messages[s.chatId] = state.messages[s.chatId].filter((m) => m !== message);
+            state.session = { ...s, phase: "paused" };
+            renderAll();
+          });
+        }
+      }
+      function sendTyped() {
+        const text = (state.drafts[state.chatId] ?? "").trim();
+        if (!text) return;
+        state.messages[state.chatId].push({
+          id: messageSeq++,
+          role: "user",
+          text,
+          fresh: true,
+          replyAt: performance.now() + 1100,
+        });
+        state.drafts[state.chatId] = "";
+        draft.value = "";
+        layoutDraft();
+        renderAll();
+      }
+      function discard() {
+        const s = session();
+        if (!s) return;
+        if (s.phase === "recording") {
+          const piece = currentPiece();
+          if (piece.secs < 1.2) s.pieces.pop();
+          else startTranscribing(piece);
+        }
+        state.session = null;
+        renderAll();
+        showToast(t("discarded"), () => {
+          state.session = { ...s, phase: "paused" };
+          renderAll();
+        });
+      }
+      function editText() {
+        const s = session();
+        if (!s || s.phase !== "paused") return;
+        let text = s.prefix ? `${s.prefix} ` : "";
+        s.pieces.forEach((p, i) => {
+          if (p.status === "done") text += `${scriptText(p)} `;
+          else {
+            const marker = `[🎙 ${t("part", { n: i + 1 })}]`;
+            state.editMarkers.push({ piece: p, chatId: s.chatId, marker });
+            text += `${marker} `;
+          }
+        });
+        state.drafts[s.chatId] = text.trimEnd();
+        state.session = null;
+        renderAll();
+        draft.value = state.drafts[state.chatId];
+        layoutDraft();
+        draft.focus();
+        draft.setSelectionRange(draft.value.length, draft.value.length);
+      }
+
+      /* ── Rendering ─────────────────────────────────────────────────────── */
+      const composer = $("composer"),
+        draft = $("draft"),
+        dictContent = $("dict-content"),
+        feed = $("feed");
+      const bub = $("bub");
+
+      function applyStaticCopy() {
+        document.documentElement.lang = lang;
+        for (const el of document.querySelectorAll("[data-i18n]"))
+          el.textContent = t(el.dataset.i18n);
+        for (const el of document.querySelectorAll("[data-i18n-label]"))
+          el.setAttribute("aria-label", t(el.dataset.i18nLabel));
+        for (const el of document.querySelectorAll("[data-icon]"))
+          el.innerHTML = ic(el.dataset.icon);
+        $("statusbar").setAttribute("aria-label", t("notifShade"));
+        draft.placeholder = t("placeholder");
+        $("article").innerHTML = STR[lang].article;
+        dictContent.setAttribute("aria-label", t("editText"));
+        const icons = ["globe", "mail", "calendar", "image", "pin", "note", "clock", "gear"];
+        const colors = [
+          "#2563eb",
+          "#0f766e",
+          "#b45309",
+          "#be185d",
+          "#15803d",
+          "#a16207",
+          "#334155",
+          "#52525b",
+        ];
+        $("apps").innerHTML = STR[lang].apps
+          .map(
+            (name, i) =>
+              `<button class="app" data-app="${i === 0 ? "browser" : ""}"><span class="ico" style="background:${colors[i]}">${ic(icons[i], 26)}</span><span>${name}</span></button>`,
+          )
+          .join("");
+        const dockIcons = ["phone", "chat", "camera"];
+        const dockColors = ["#16a34a", "#2563eb", "#3f3f46"];
+        $("dock").innerHTML = STR[lang].dock
+          .map((name, i) =>
+            i === 3
+              ? `<button class="app" data-app="t3" aria-label="T3 Code"><span class="ico" style="background:#0a0a0a;border:1px solid rgb(255 255 255 / .18)"><span style="width:30px;display:block">${T3_MARK}</span></span><span>${name}</span></button>`
+              : `<button class="app" aria-label="${name}"><span class="ico" style="background:${dockColors[i]}">${ic(dockIcons[i], 26)}</span><span>${name}</span></button>`,
+          )
+          .join("");
+      }
+
+      function renderAll() {
+        phone.dataset.screen = state.screen;
+        for (const name of ["chat", "list", "home", "other"])
+          $(`s-${name}`).classList.toggle("on", state.screen === name);
+        phone.dataset.mic = isRecording() ? "on" : "off";
+        phone.dataset.notif = session() ? "on" : "off";
+        $("chat-title").textContent = chatTitle(state.chatId);
+        $("chat-sub").textContent =
+          state.chatId === VOICE_CHAT
+            ? t("chatSub")
+            : (STR[lang].chats.find((c) => c[0] === state.chatId)?.[2] ?? "");
+        renderComposer();
+        renderFeed();
+        renderList();
+        renderBubble();
+        renderNotification();
+      }
+
+      function renderComposer() {
+        const s = session();
+        const dictating = !!s && s.chatId === state.chatId;
+        composer.dataset.mode = dictating ? "dictating" : "idle";
+        composer.dataset.phase = s?.phase ?? "recording";
+        if (!dictating) {
+          if (document.activeElement !== draft) draft.value = state.drafts[state.chatId] ?? "";
+          layoutDraft();
+          $("mic").setAttribute(
+            "aria-label",
+            s ? t("elsewhere", { chat: chatTitle(s.chatId) }) : t("startDictation"),
+          );
+          return;
+        }
+        $("d-paused").textContent = `${t("paused")} · ${fmt(totalSecs())}`;
+        $("d-time").textContent = fmt(totalSecs());
+        $("d-status").setAttribute(
+          "aria-label",
+          s.phase === "recording"
+            ? `${t("recording")} ${fmt(totalSecs())}`
+            : `${t("paused")} ${fmt(totalSecs())}`,
+        );
+        $("d-resume").setAttribute("aria-label", t("resumeAria"));
+        renderDictContent();
+        buildWave();
+      }
+
+      function renderDictContent() {
+        const s = session();
+        if (!s) return;
+        let html = s.prefix ? `<span class="prefix">${esc(s.prefix)} </span>` : "";
+        s.pieces.forEach((p, i) => {
+          if (p.status === "done")
+            html += `<span class="${p.fresh ? "ptext-new" : ""}">${esc(scriptText(p))} </span>`;
+          else if (p.status === "transcribing")
+            html += `<span class="vchip" data-piece="${p.id}" style="--p:${p.progress}">${ic("micSmall", 13)}<span class="w">${esc(liveWords(p) || t("part", { n: i + 1 }))}</span><i></i></span> `;
+          else {
+            const w = liveWords(p);
+            if (w) html += `<span class="live">${esc(w)}</span>`;
+          }
+          p.fresh = false;
+        });
+        if (dictContent.dataset.html !== html) {
+          dictContent.dataset.html = html;
+          dictContent.innerHTML = html;
+          dictContent.scrollTop = dictContent.scrollHeight;
+        }
+        dictContent.tabIndex = s.phase === "paused" ? 0 : -1;
+        dictContent.setAttribute("role", s.phase === "paused" ? "button" : "text");
+      }
+
+      let waveLevels = new Array(64).fill(0);
+      function buildWave() {
+        const wave = $("wave");
+        const count = Math.max(8, Math.floor(wave.clientWidth / 5));
+        if (wave.childElementCount !== count) wave.innerHTML = "<b></b>".repeat(count);
+      }
+      function paintWave() {
+        const bars = $("wave").children;
+        const n = bars.length;
+        for (let i = 0; i < n; i++) {
+          const level = waveLevels[waveLevels.length - n + i] ?? 0;
+          bars[i].style.transform = `scaleY(${0.06 + level * 0.94})`;
+          bars[i].style.opacity = String(0.22 + level * 0.78);
+        }
+      }
+
+      function layoutDraft() {
+        const text = draft.value;
+        const long = text.length > 22 || text.includes("\n");
+        composer.classList.toggle("expanded", long);
+        const slot = long ? $("editor-slot") : $("inline-slot");
+        if (draft.parentElement !== slot) {
+          const focused = document.activeElement === draft;
+          slot.append(draft);
+          if (focused) {
+            draft.focus();
+            draft.setSelectionRange(draft.value.length, draft.value.length);
+          }
+        }
+        draft.style.height = "auto";
+        draft.style.height = `${Math.min(long ? draft.scrollHeight : 44, 132)}px`;
+        const can = text.trim().length > 0;
+        $("send-idle").disabled = !can;
+        $("send-idle").querySelector(".circle").classList.toggle("can", can);
+      }
+
+      function messageHtml(m) {
+        const enter = m.fresh ? " msg-enter" : "";
+        m.fresh = false;
+        if (m.role === "work")
+          return `<div class="msg-work${enter}">${ic("work", 15)}${t("readFiles")}</div>`;
+        if (m.role === "assistant")
+          return `<div class="msg-assistant${enter}">${esc(m.text)}</div>`;
+        if (!m.pieces) return `<div class="msg-user${enter}">${esc(m.text)}</div>`;
+        let html = m.prefix ? `${esc(m.prefix)} ` : "";
+        m.pieces.forEach((p, i) => {
+          html +=
+            p.status === "done"
+              ? `<span class="${p.fresh ? "ptext-new" : ""}">${esc(scriptText(p))} </span>`
+              : `<span class="vchip" data-piece="${p.id}" style="--p:${p.progress}">${ic("micSmall", 13)}<span class="w">${esc(t("part", { n: i + 1 }))}</span><i></i></span> `;
+          p.fresh = false;
+        });
+        return `<div class="msg-user${enter}">${html}</div>`;
+      }
+      let lastFeedHtml = "";
+      function renderFeed() {
+        if (state.screen !== "chat") return;
+        const list = state.messages[state.chatId] ?? [];
+        const html = list.map(messageHtml).join("");
+        if (feed.dataset.chat !== state.chatId || lastFeedHtml !== html) {
+          lastFeedHtml = html;
+          feed.innerHTML = html;
+          feed.dataset.chat = state.chatId;
+          feed.scrollTop = feed.scrollHeight;
+        }
+      }
+
+      function renderList() {
+        const s = session();
+        const rows = [
+          [
+            VOICE_CHAT,
+            t("chatTitle"),
+            lang === "de" ? "t3code · gerade eben" : "t3code · just now",
+            STR[lang].seed[2][1],
+          ],
+          ...STR[lang].chats,
+        ];
+        $("list").innerHTML = rows
+          .map(([id, title, sub, preview]) => {
+            const tag =
+              s && s.chatId === id
+                ? `<span class="rec-tag ${s.phase === "paused" ? "paused" : ""}">${s.phase === "paused" ? t("paused") : t("recording")}</span>`
+                : "";
+            return `<button class="row-chat" data-chat="${id}"><div class="t"><span>${esc(title)}</span>${tag}</div><div class="s">${esc(sub)}</div><div class="p">${esc(preview)}</div></button>`;
+          })
+          .join("");
+      }
+
+      /* Bubble: one markup per variant, the rest updates in place */
+      let bubbleKey = "";
+      function renderBubble() {
+        const s = session();
+        const visible = bubbleVisible();
+        const key = `${variant}|${lang}|${state.bubble.side}`;
+        if (key !== bubbleKey) {
+          bubbleKey = key;
+          const open = `data-act="open"`;
+          if (variant === "c") {
+            bub.innerHTML = `<div class="cap"><button class="cap-main" ${open}><span class="dot"></span><span class="cap-p">${ic("pause", 13)}</span><span class="tnum b-tt">0:00</span></button><span class="cap-sep"></span><button class="cap-sat" data-act="toggle"><span class="in"></span></button><span class="cap-bar"></span></div>`;
+          } else {
+            bub.innerHTML =
+              `<div class="b-col"><button class="b-main" ${open}><svg class="b-ring" viewBox="0 0 66 66"><circle class="track" cx="33" cy="33" r="30"/><circle class="arc" cx="33" cy="33" r="30"/></svg><span style="width:26px;display:block">${T3_MARK}</span><span class="b-badge">${ic("pause", 11)}</span></button><span class="b-time"><span class="dot"></span><span class="tnum b-tt">0:00</span></span></div>` +
+              `<div class="b-sats"><button class="b-sat toggle" data-act="toggle"></button>${variant === "b" ? `<button class="b-sat send" data-act="send" aria-label="${t("sendVoice")}">${ic("arrowUp", 20, 2.2)}</button>` : ""}</div>`;
+          }
+        }
+        bub.dataset.side = state.bubble.side;
+        bub.dataset.variant = variant;
+        bub.classList.toggle("on", visible);
+        bub.setAttribute("aria-hidden", String(!visible));
+        bub.inert = !visible;
+        if (!s) return;
+        bub.dataset.phase = s.phase;
+        const toggleBtn = bub.querySelector('[data-act="toggle"]');
+        const toggleIcon = s.phase === "recording" ? ic("pause", 18) : ic("mic", 19);
+        (toggleBtn.querySelector(".in") ?? toggleBtn).innerHTML = toggleIcon;
+        toggleBtn.setAttribute(
+          "aria-label",
+          s.phase === "recording" ? t("pauseAria") : t("resumeAria"),
+        );
+        bub
+          .querySelector('[data-act="open"]')
+          .setAttribute(
+            "aria-label",
+            `${t("bubbleOpen", { chat: chatTitle(s.chatId) })}, ${s.phase === "recording" ? t("recording") : t("paused")} ${fmt(totalSecs())}`,
+          );
+        updateBubbleLive();
+        placeBubble(false);
+      }
+      function transcribingProgress() {
+        const s = session();
+        const busy = s?.pieces.filter((p) => p.status === "transcribing") ?? [];
+        return busy.length ? Math.min(...busy.map((p) => p.progress)) : null;
+      }
+      function updateBubbleLive(level = 0) {
+        const s = session();
+        if (!s) return;
+        const time = bub.querySelector(".b-tt");
+        if (time) time.textContent = fmt(totalSecs());
+        const ring = bub.querySelector(".b-ring");
+        if (ring) {
+          ring.style.transform = s.phase === "recording" ? `scale(${1 + level * 0.14})` : "";
+          const progress = s.phase === "paused" ? transcribingProgress() : null;
+          const circumference = 2 * Math.PI * 30;
+          ring.querySelector(".arc").style.strokeDasharray =
+            progress === null
+              ? `0 ${circumference}`
+              : `${Math.max(0.04, progress) * circumference} ${circumference}`;
+        }
+        const bar = bub.querySelector(".cap-bar");
+        if (bar) {
+          const p = s.phase === "paused" ? transcribingProgress() : null;
+          bar.style.setProperty("--p", p ?? 0);
+        }
+      }
+
+      function phoneBox() {
+        return { w: phone.clientWidth, h: phone.clientHeight };
+      }
+      function placeBubble(animate = true) {
+        const { w, h } = phoneBox();
+        const bw = bub.offsetWidth || 110,
+          bh = bub.offsetHeight || 80;
+        const flush = variant === "c";
+        const x = state.bubble.side === "right" ? w - bw - (flush ? 0 : 8) : flush ? 0 : 8;
+        const y = Math.min(Math.max(44, state.bubble.y * h - 28), h - bh - 40);
+        if (!animate)
+          bub.style.transition = "opacity .2s, transform .24s cubic-bezier(.2,1.3,.4,1)";
+        bub.style.left = `${x}px`;
+        bub.style.top = `${y}px`;
+        if (!animate)
+          requestAnimationFrame(() => {
+            bub.style.transition = "";
+          });
+      }
+
+      function renderNotification() {
+        const s = session();
+        const slot = $("notif-slot");
+        if (!s) {
+          slot.innerHTML = `<div class="n-none">${t("notifNone")}</div>`;
+          return;
+        }
+        const done = s.pieces.length;
+        const text =
+          s.phase === "recording"
+            ? t("recording")
+            : t("notifPaused", { n: done, parts: done === 1 ? t("partOne") : t("partMany") });
+        slot.innerHTML = `<div class="notif"><button class="n-body" data-n="open"><div class="n-head"><span class="n-app"><span style="width:11px;display:block">${T3_MARK}</span></span>T3 Code · ${t("dictation")} · <span class="tnum n-time">${fmt(totalSecs())}</span></div><div class="n-title">${esc(chatTitle(s.chatId))}</div><div class="n-text">${text}</div></button><div class="n-actions"><button data-n="toggle">${s.phase === "recording" ? "Pause" : t("resume")}</button><button data-n="send">${t("send")}</button><button data-n="discard">${lang === "de" ? "Verwerfen" : "Discard"}</button></div></div>`;
+      }
+
+      /* ── Caption and toast ─────────────────────────────────────────────── */
+      let captionTimer = 0;
+      function showCaption(text, ms = 2600) {
+        const caption = $("caption");
+        if (!bubbleVisible()) return;
+        caption.textContent = text;
+        const p = phone.getBoundingClientRect();
+        const b = {
+          left: p.left + bub.offsetLeft,
+          right: p.left + bub.offsetLeft + bub.offsetWidth,
+          top: p.top + bub.offsetTop,
+        };
+        const box = { width: caption.offsetWidth };
+        const top = Math.max(40, b.top - p.top + 8);
+        const left =
+          state.bubble.side === "right" ? b.left - p.left - box.width - 8 : b.right - p.left + 8;
+        caption.style.left = `${Math.max(8, Math.min(left, p.width - box.width - 8))}px`;
+        caption.style.top = `${top}px`;
+        caption.classList.add("on");
+        clearTimeout(captionTimer);
+        captionTimer = setTimeout(() => caption.classList.remove("on"), ms);
+      }
+      let toastTimer = 0,
+        toastUndo = null;
+      function showToast(text, undo, ms = 5000) {
+        $("toast-text").textContent = text;
+        toastUndo = undo;
+        $("toast-undo").hidden = !undo;
+        $("toast").classList.add("on");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(hideToast, ms);
+      }
+      function hideToast() {
+        $("toast").classList.remove("on");
+        toastUndo = null;
+      }
+
+      /* ── Shade ─────────────────────────────────────────────────────────── */
+      function openShade() {
+        state.shade = true;
+        phone.dataset.shade = "open";
+        $("shade").setAttribute("aria-hidden", "false");
+        renderNotification();
+      }
+      function closeShade(render = true) {
+        state.shade = false;
+        phone.dataset.shade = "closed";
+        $("shade").setAttribute("aria-hidden", "true");
+        if (render) renderAll();
+      }
+
+      /* ── Loop: levels, time, background transcription ──────────────────── */
+      let last = performance.now(),
+        speech = 0;
+      function tick(now) {
+        requestAnimationFrame(tick);
+        const dt = Math.min(0.25, (now - last) / 1000);
+        if (dt < 0.08) return;
+        last = now;
+        const s = session();
+        let level = 0;
+        if (s?.phase === "recording") {
+          const piece = currentPiece();
+          const before = liveWords(piece);
+          const beforeSecs = Math.floor(piece.secs);
+          piece.secs += dt;
+          speech += dt;
+          const syllable = Math.max(0, Math.sin(speech * 8.5 + Math.sin(speech * 2.1) * 3));
+          const breath = Math.sin(speech * 0.8) > -0.75 ? 1 : 0.08;
+          level = Math.min(1, 0.08 + (syllable * 0.7 + Math.random() * 0.25) * breath);
+          waveLevels = [...waveLevels.slice(1), level];
+          if (composer.dataset.mode === "dictating") paintWave();
+          if (Math.floor(piece.secs) !== beforeSecs) {
+            $("d-time").textContent = fmt(totalSecs());
+            const nt = phone.querySelector(".n-time");
+            if (nt) nt.textContent = fmt(totalSecs());
+          }
+          if (liveWords(piece) !== before && composer.dataset.mode === "dictating")
+            renderDictContent();
+        }
+        let finished = false;
+        for (const p of allPieces.filter((piece) => piece.status === "transcribing")) {
+          p.progress = Math.min(1, p.progress + dt / p.duration);
+          for (const el of phone.querySelectorAll(`.vchip[data-piece="${p.id}"]`))
+            el.style.setProperty("--p", p.progress);
+          if (p.progress >= 1) {
+            p.status = "done";
+            p.fresh = true;
+            finished = true;
+            fillMarker(p);
+          }
+        }
+        if (finished) {
+          renderAll();
+          if (s && s.phase === "paused" && !s.pieces.some((p) => p.status === "transcribing"))
+            showCaption(t("capAllDone"), 1800);
+        }
+        for (const [chatId, list] of Object.entries(state.messages)) {
+          for (const m of list) {
+            if (m.role !== "user" || m.replied) continue;
+            const ready = m.pieces ? m.pieces.every((p) => p.status === "done") : true;
+            if (!ready) continue;
+            m.replyAt ??= now + 1100;
+            if (now >= m.replyAt) {
+              m.replied = true;
+              list.push({
+                id: messageSeq++,
+                role: "assistant",
+                text: chatId === VOICE_CHAT ? t("reply") : STR[lang].otherReply,
+                fresh: true,
+                replied: true,
+              });
+              renderFeed();
+            }
+          }
+        }
+        updateBubbleLive(level);
+      }
+      function fillMarker(piece) {
+        for (const m of state.editMarkers.filter((x) => x.piece === piece)) {
+          state.drafts[m.chatId] = (state.drafts[m.chatId] ?? "").replace(
+            m.marker,
+            scriptText(piece),
+          );
+          if (state.chatId === m.chatId && composer.dataset.mode === "idle") {
+            const caret = draft.selectionStart;
+            draft.value = state.drafts[m.chatId];
+            layoutDraft();
+            if (document.activeElement === draft) draft.setSelectionRange(caret, caret);
+          }
+        }
+        state.editMarkers = state.editMarkers.filter((x) => x.piece !== piece);
+      }
+
+      /* ── Events ────────────────────────────────────────────────────────── */
+      phone.addEventListener("click", (e) => {
+        const el = e.target.closest("button, [data-act]");
+        if (!el) return;
+        if (el.dataset.act === "back") go("list");
+        else if (el.dataset.chat) openChat(el.dataset.chat);
+        else if (el.dataset.app === "browser") go("other");
+        else if (el.dataset.app === "t3") go(state.lastApp);
+        else if (el.dataset.n === "open") {
+          closeShade(false);
+          openChat(session()?.chatId ?? VOICE_CHAT);
+        } else if (el.dataset.n === "toggle") {
+          toggle();
+          renderNotification();
+        } else if (el.dataset.n === "send") {
+          send(true);
+          renderNotification();
+        } else if (el.dataset.n === "discard") {
+          discard();
+          renderNotification();
+        }
+      });
+      $("home-btn").addEventListener("click", () => {
+        if (state.shade) closeShade();
+        else if (state.screen !== "home") go("home");
+      });
+      $("statusbar").addEventListener("click", () => (state.shade ? closeShade() : openShade()));
+      $("shade-back").addEventListener("click", () => closeShade());
+      $("mic").addEventListener("click", startDictation);
+      $("send-idle").addEventListener("click", sendTyped);
+      $("d-cancel").addEventListener("click", discard);
+      $("d-pause").addEventListener("click", pause);
+      $("d-resume").addEventListener("click", resume);
+      $("d-send").addEventListener("click", () => send(false));
+      $("toast-undo").addEventListener("click", () => {
+        const undo = toastUndo;
+        hideToast();
+        undo?.();
+      });
+      dictContent.addEventListener("click", editText);
+      dictContent.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          editText();
+        }
+      });
+      draft.addEventListener("input", () => {
+        state.drafts[state.chatId] = draft.value;
+        layoutDraft();
+      });
+
+      /* Bubble: tap acts, drag moves, snaps to an edge, or drops on the X to discard */
+      let drag = null,
+        suppressClick = false;
+      const dismissEl = $("dismiss");
+      bub.addEventListener("pointerdown", (e) => {
+        if (e.button > 0) return;
+        const box = bub.getBoundingClientRect();
+        drag = {
+          id: e.pointerId,
+          x: e.clientX,
+          y: e.clientY,
+          dx: e.clientX - box.left,
+          dy: e.clientY - box.top,
+          moved: false,
+        };
+      });
+      bub.addEventListener("pointermove", (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
+        if (!drag.moved) {
+          drag.moved = true;
+          bub.setPointerCapture(e.pointerId);
+          bub.classList.add("dragging");
+          dismissEl.classList.add("on");
+          $("caption").classList.remove("on");
+        }
+        const p = phone.getBoundingClientRect(),
+          d = dismissEl.getBoundingClientRect();
+        const hot =
+          Math.hypot(e.clientX - (d.left + d.width / 2), e.clientY - (d.top + d.height / 2)) < 70;
+        dismissEl.classList.toggle("hot", hot);
+        drag.hot = hot;
+        bub.style.left = `${e.clientX - p.left - drag.dx}px`;
+        bub.style.top = `${e.clientY - p.top - drag.dy}px`;
+      });
+      function endDrag(e) {
+        if (!drag || e.pointerId !== drag.id) return;
+        const { moved, hot } = drag;
+        drag = null;
+        if (!moved) return;
+        suppressClick = true;
+        setTimeout(() => {
+          suppressClick = false;
+        }, 0);
+        bub.classList.remove("dragging");
+        dismissEl.classList.remove("on", "hot");
+        if (hot) {
+          discard();
+          return;
+        }
+        const p = phone.getBoundingClientRect(),
+          b = bub.getBoundingClientRect();
+        state.bubble.side = b.left + b.width / 2 - p.left < p.width / 2 ? "left" : "right";
+        state.bubble.y = (b.top - p.top + 28) / p.height;
+        renderBubble();
+        placeBubble(true);
+      }
+      bub.addEventListener("pointerup", endDrag);
+      bub.addEventListener("pointercancel", endDrag);
+      bub.addEventListener("click", (e) => {
+        if (suppressClick) {
+          e.stopPropagation();
+          return;
+        }
+        const act = e.target.closest("[data-act]")?.dataset.act;
+        e.stopPropagation();
+        if (act === "open") openChat(session()?.chatId ?? VOICE_CHAT);
+        else if (act === "toggle") toggle();
+        else if (act === "send") send(true);
+      });
+      addEventListener("resize", () => {
+        buildWave();
+        placeBubble(false);
+      });
+
+      /* ── Prototype wiring ──────────────────────────────────────────────── */
+      if (params.get("proto") !== "voice-bubble") {
+        params.set("proto", "voice-bubble");
+        if (!params.get("v")) params.set("v", "a");
+        history.replaceState(null, "", `${location.pathname}?${params}`);
+      }
+      const prefersDark = matchMedia("(prefers-color-scheme: dark)").matches;
+      phone.dataset.theme = params.get("theme") ?? (prefersDark ? "dark" : "light");
+      const VARIANTS = [
+        {
+          key: "a",
+          label: "A · Bubble",
+          note: "Tap the bubble: back to the chat. The small button pauses and resumes. Send in the chat.",
+        },
+        {
+          key: "b",
+          label: "B · +Send",
+          note: "Like A, plus a send button on the bubble (with undo).",
+        },
+        {
+          key: "c",
+          label: "C · Capsule",
+          note: "Today's edge pill, grown up: time and pause in one capsule flush with the edge.",
+        },
+      ];
+      const proto = startPrototype({
+        id: "voice-bubble",
+        title: "Voice bubble",
+        top: true,
+        variants: VARIANTS,
+        data: [
+          { key: "fresh", label: "Recording", note: "In the chat, a dictation just started." },
+          {
+            key: "mid",
+            label: "Paused, 3 parts",
+            note: "In another app, paused after 3 parts, one still transcribing.",
+          },
+        ],
+        links: [
+          { label: "Chat", go: () => openChat(VOICE_CHAT) },
+          { label: "Chat list", go: () => go("list") },
+          { label: "Other app", go: () => go("other") },
+          { label: "Home", go: () => go("home") },
+          {
+            label: "No bubble permission",
+            go: () => {
+              state.overlay = !state.overlay;
+              go("home");
+              if (!state.overlay) openShade();
+              else showToast(lang === "de" ? "Bubble erlaubt" : "Bubble allowed", null, 1800);
+            },
+          },
+          { label: "Notification", go: () => openShade() },
+          {
+            label: "Light / dark",
+            go: () => {
+              phone.dataset.theme = phone.dataset.theme === "dark" ? "light" : "dark";
+            },
+          },
+          {
+            label: "Deutsch / English",
+            go: () => {
+              lang = lang === "de" ? "en" : "de";
+              state.messages = seedMessagesKeeping();
+              bubbleKey = "";
+              applyStaticCopy();
+              renderAll();
+            },
+          },
+        ],
+        onChange: (key) => {
+          variant = key;
+          renderAll();
+          placeBubble(false);
+        },
+        onData: (key) => seed(key),
+        onReset: () => seed(proto?.data ?? "fresh"),
+      });
+      function seedMessagesKeeping() {
+        const fresh = seedMessages();
+        for (const [id, list] of Object.entries(state.messages))
+          fresh[id] = [
+            ...fresh[id],
+            ...list
+              .slice(fresh[id].length)
+              .map((m) =>
+                m.text && m.role === "assistant"
+                  ? { ...m, text: id === VOICE_CHAT ? t("reply") : STR[lang].otherReply }
+                  : m,
+              ),
+          ];
+        return fresh;
+      }
+      variant = proto?.variant ?? "a";
+      applyStaticCopy();
+      seed(proto?.data ?? "fresh");
+      requestAnimationFrame(tick);
+    </script>
+  </body>
+</html>
