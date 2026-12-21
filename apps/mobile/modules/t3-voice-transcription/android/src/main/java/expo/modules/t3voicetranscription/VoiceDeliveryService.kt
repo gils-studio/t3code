@@ -24,6 +24,10 @@ private const val CHANNEL_ID = "voice-delivery"
 private const val NOTIFICATION_ID = 0x7600
 private const val EXTRA_TITLE = "title"
 private const val EXTRA_TEXT = "text"
+private const val EXTRA_PROCESS = "process"
+
+/** Tells a start from this process apart from one Android redelivers into a new process. */
+private val PROCESS_TOKEN = java.util.UUID.randomUUID().toString()
 
 /** Registered in voiceUpload.android.ts; it only waits, its job is keeping JS timers running. */
 private const val JS_TASK_KEY = "T3VoiceDelivery"
@@ -98,7 +102,20 @@ class VoiceDeliveryService : Service() {
       stop()
       return START_NOT_STICKY
     }
-    current = this
+    // A process that died before this start ran makes Android start it again in a new process,
+    // where no outbox runs to ever hide it. Android requires the startForeground above even then.
+    if (intent?.getStringExtra(EXTRA_PROCESS) != PROCESS_TOKEN) {
+      // By its id, so a start this process sent meanwhile keeps the service.
+      stopSelf(startId)
+    } else {
+      current = this
+      holdWhileDelivering()
+    }
+    // A killed process takes the outbox with it; restarting only the service would help nobody.
+    return START_NOT_STICKY
+  }
+
+  private fun holdWhileDelivering() {
     if (wakeLock == null) {
       wakeLock =
         getSystemService(PowerManager::class.java)
@@ -106,8 +123,6 @@ class VoiceDeliveryService : Service() {
           .apply { acquire(MAX_RUN_MS) }
       handler.postDelayed({ stop() }, MAX_RUN_MS)
     }
-    // A killed process takes the outbox with it; restarting only the service would help nobody.
-    return START_NOT_STICKY
   }
 
   override fun onTimeout(startId: Int, fgsType: Int) {
@@ -151,6 +166,7 @@ class VoiceDeliveryService : Service() {
           Intent(context, VoiceDeliveryService::class.java)
             .putExtra(EXTRA_TITLE, title)
             .putExtra(EXTRA_TEXT, text)
+            .putExtra(EXTRA_PROCESS, PROCESS_TOKEN)
         try {
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(intent)
