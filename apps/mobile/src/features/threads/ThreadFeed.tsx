@@ -291,7 +291,7 @@ import { VoiceMessageStatus } from "../voice-input/VoiceMessageStatus";
 import { VoiceMessageWaveform } from "../voice-input/VoiceMessageWaveform";
 import { withoutVoicePlaceholder } from "../voice-input/voiceThreadMessages";
 import { VoiceTranscriptReveal } from "../voice-input/VoiceTranscriptReveal";
-import { FeedGlideRow, useFeedGlide } from "./thread-feed-glide";
+import { FeedGlideRow, FRESH_ROWS_FADE_IN, useFeedGlide } from "./thread-feed-glide";
 import {
   appendGuestPendingMessages,
   appendPendingThreadMessages,
@@ -2540,7 +2540,7 @@ function renderFeedEntry(
       );
     }
     if (isUser) {
-      const enterAnimated = isFreshTimestamp(message.createdAt);
+      const enterAnimated = FRESH_ROWS_FADE_IN && isFreshTimestamp(message.createdAt);
       const foldRowId = presentation.attribution === "agent" ? `agent:${message.id}` : null;
       // A linked environment's agent sent it from a thread there.
       const senderRef =
@@ -2913,7 +2913,7 @@ function renderFeedEntry(
       return null;
     }
 
-    const enterAnimated = isFreshTimestamp(message.createdAt);
+    const enterAnimated = FRESH_ROWS_FADE_IN && isFreshTimestamp(message.createdAt);
     return (
       <Animated.View
         className={cn(

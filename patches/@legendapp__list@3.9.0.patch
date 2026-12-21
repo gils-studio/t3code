@@ -1,8 +1,35 @@
 diff --git a/react-native.js b/react-native.js
-index 785118ab1ac204e831ea6167331a6e8dbc34ed98..74ef4bfba918098ed5bac72b0e94f79f6598f230 100644
+index 785118a..861237d 100644
 --- a/react-native.js
 +++ b/react-native.js
-@@ -1344,7 +1344,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
+@@ -766,7 +766,16 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+     return renderedSize;
+   }
+   const itemType = (_b = resolved == null ? void 0 : resolved.itemType) != null ? _b : getItemType ? (_a3 = getItemType(data, index)) != null ? _a3 : "" : "";
+-  if (useAverageSize && !scrollingTo) {
++  // T3 patch: a row added while the list sits at its end starts as small as the smallest row yet.
++  // Rows arrive there small (a reply's first words); at their type's average, which counts grown
++  // replies, the end ran far ahead until the row was measured, and the end follow scrolled back
++  // and then forward again. Grown from too small, the row is followed down like any growing row.
++  const arrivesAtEnd = useAverageSize && renderedSize === void 0 && peek$(ctx, "isAtEnd");
++  if (arrivesAtEnd) {
++    if (state.smallestItemSize !== void 0) {
++      size = roundSize(state.smallestItemSize);
++    }
++  } else if (useAverageSize && !scrollingTo) {
+     const averageSizeForType = (_c = averageSizes[itemType]) == null ? void 0 : _c.avg;
+     if (averageSizeForType !== void 0) {
+       size = roundSize(averageSizeForType);
+@@ -775,7 +784,7 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+   if (size === void 0 && renderedSize !== void 0) {
+     return renderedSize;
+   }
+-  if (size === void 0 && useAverageSize && scrollingTo) {
++  if (size === void 0 && useAverageSize && scrollingTo && !arrivesAtEnd) {
+     const averageSizeForType = (_d = scrollingTo.averageSizeSnapshot) == null ? void 0 : _d[itemType];
+     if (averageSizeForType !== void 0) {
+       size = roundSize(averageSizeForType);
+@@ -1344,7 +1353,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
      return;
    }
    if (contentSize > 0 && queuedInitialLayout) {
@@ -12,7 +39,30 @@ index 785118ab1ac204e831ea6167331a6e8dbc34ed98..74ef4bfba918098ed5bac72b0e94f79f
      const isAtEnd = isContentLess || distanceFromEnd <= EDGE_POSITION_EPSILON;
      const deferEndExit = !isAtEnd && state.measuringContainersInLayout && (maintainingScrollAtEnd === "pending-instant" || maintainingScrollAtEnd === "pending-animated") && !state.endFollowInterrupted && peek$(ctx, "isAtEnd");
      if (!deferEndExit) set$(ctx, "isAtEnd", isAtEnd);
-@@ -8288,7 +8289,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -1986,7 +1996,11 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+         const targetIndex = scrollingTo.index;
+         const newSize = getItemSize(ctx, getId(state, targetIndex), targetIndex, state.props.data[targetIndex]);
+         const prevSize = scrollingTo.itemSize;
+-        if (prevSize !== void 0 && newSize !== prevSize) {
++        // A data change moved the end follow to a new last row and retargets it to the new end: the old
++        // and new last rows' sizes say nothing about how far the end moved.
++        if (scrollingTo.isScrollToEnd && targetIndex !== scrollTarget) {
++          scrollingTo.itemSize = newSize;
++        } else if (prevSize !== void 0 && newSize !== prevSize) {
+           if (scrollingTo.viewPositionFallback) {
+             const viewport = state.scrollLength - getContentInsetTop(ctx) - getContentInsetEnd(ctx);
+             const previousSpace = viewport - Math.max(0, prevSize - ctx.scrollAxisGap);
+@@ -5729,6 +5743,9 @@ function updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, notif
+       averages.avg = (averages.avg * averages.num + size) / (averages.num + 1);
+       averages.num++;
+     }
++    if (state.smallestItemSize === void 0 || size < state.smallestItemSize) {
++      state.smallestItemSize = size;
++    }
+   }
+   if (!prevSize || Math.abs(prevSize - size) > 0.1) {
+     setSize(ctx, itemKey, size, notifyTotalSize);
+@@ -8288,7 +8305,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,
@@ -25,10 +75,37 @@ index 785118ab1ac204e831ea6167331a6e8dbc34ed98..74ef4bfba918098ed5bac72b0e94f79f
          var _a3;
          return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
 diff --git a/react-native.mjs b/react-native.mjs
-index 8aae009e1fcd890150e5f216c488ef8ee1747940..65330874626f55b3acb98e40dff999d6002863e6 100644
+index 8aae009..9ad5d53 100644
 --- a/react-native.mjs
 +++ b/react-native.mjs
-@@ -1323,7 +1323,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
+@@ -745,7 +745,16 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+     return renderedSize;
+   }
+   const itemType = (_b = resolved == null ? void 0 : resolved.itemType) != null ? _b : getItemType ? (_a3 = getItemType(data, index)) != null ? _a3 : "" : "";
+-  if (useAverageSize && !scrollingTo) {
++  // T3 patch: a row added while the list sits at its end starts as small as the smallest row yet.
++  // Rows arrive there small (a reply's first words); at their type's average, which counts grown
++  // replies, the end ran far ahead until the row was measured, and the end follow scrolled back
++  // and then forward again. Grown from too small, the row is followed down like any growing row.
++  const arrivesAtEnd = useAverageSize && renderedSize === void 0 && peek$(ctx, "isAtEnd");
++  if (arrivesAtEnd) {
++    if (state.smallestItemSize !== void 0) {
++      size = roundSize(state.smallestItemSize);
++    }
++  } else if (useAverageSize && !scrollingTo) {
+     const averageSizeForType = (_c = averageSizes[itemType]) == null ? void 0 : _c.avg;
+     if (averageSizeForType !== void 0) {
+       size = roundSize(averageSizeForType);
+@@ -754,7 +763,7 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+   if (size === void 0 && renderedSize !== void 0) {
+     return renderedSize;
+   }
+-  if (size === void 0 && useAverageSize && scrollingTo) {
++  if (size === void 0 && useAverageSize && scrollingTo && !arrivesAtEnd) {
+     const averageSizeForType = (_d = scrollingTo.averageSizeSnapshot) == null ? void 0 : _d[itemType];
+     if (averageSizeForType !== void 0) {
+       size = roundSize(averageSizeForType);
+@@ -1323,7 +1332,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
      return;
    }
    if (contentSize > 0 && queuedInitialLayout) {
@@ -38,7 +115,30 @@ index 8aae009e1fcd890150e5f216c488ef8ee1747940..65330874626f55b3acb98e40dff999d6
      const isAtEnd = isContentLess || distanceFromEnd <= EDGE_POSITION_EPSILON;
      const deferEndExit = !isAtEnd && state.measuringContainersInLayout && (maintainingScrollAtEnd === "pending-instant" || maintainingScrollAtEnd === "pending-animated") && !state.endFollowInterrupted && peek$(ctx, "isAtEnd");
      if (!deferEndExit) set$(ctx, "isAtEnd", isAtEnd);
-@@ -8267,7 +8268,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -1965,7 +1975,11 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+         const targetIndex = scrollingTo.index;
+         const newSize = getItemSize(ctx, getId(state, targetIndex), targetIndex, state.props.data[targetIndex]);
+         const prevSize = scrollingTo.itemSize;
+-        if (prevSize !== void 0 && newSize !== prevSize) {
++        // A data change moved the end follow to a new last row and retargets it to the new end: the old
++        // and new last rows' sizes say nothing about how far the end moved.
++        if (scrollingTo.isScrollToEnd && targetIndex !== scrollTarget) {
++          scrollingTo.itemSize = newSize;
++        } else if (prevSize !== void 0 && newSize !== prevSize) {
+           if (scrollingTo.viewPositionFallback) {
+             const viewport = state.scrollLength - getContentInsetTop(ctx) - getContentInsetEnd(ctx);
+             const previousSpace = viewport - Math.max(0, prevSize - ctx.scrollAxisGap);
+@@ -5708,6 +5722,9 @@ function updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, notif
+       averages.avg = (averages.avg * averages.num + size) / (averages.num + 1);
+       averages.num++;
+     }
++    if (state.smallestItemSize === void 0 || size < state.smallestItemSize) {
++      state.smallestItemSize = size;
++    }
+   }
+   if (!prevSize || Math.abs(prevSize - size) > 0.1) {
+     setSize(ctx, itemKey, size, notifyTotalSize);
+@@ -8267,7 +8284,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,
@@ -51,10 +151,23 @@ index 8aae009e1fcd890150e5f216c488ef8ee1747940..65330874626f55b3acb98e40dff999d6
          var _a3;
          return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
 diff --git a/react-native.web.js b/react-native.web.js
-index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..43db6848f3303fe6628e2402ce6d7df6c1b06c53 100644
+index ca0217a..e05b44d 100644
 --- a/react-native.web.js
 +++ b/react-native.web.js
-@@ -9024,7 +9024,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -1936,7 +1936,11 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+         const targetIndex = scrollingTo.index;
+         const newSize = getItemSize(ctx, getId(state, targetIndex), targetIndex, state.props.data[targetIndex]);
+         const prevSize = scrollingTo.itemSize;
+-        if (prevSize !== void 0 && newSize !== prevSize) {
++        // A data change moved the end follow to a new last row and retargets it to the new end: the old
++        // and new last rows' sizes say nothing about how far the end moved.
++        if (scrollingTo.isScrollToEnd && targetIndex !== scrollTarget) {
++          scrollingTo.itemSize = newSize;
++        } else if (prevSize !== void 0 && newSize !== prevSize) {
+           if (scrollingTo.viewPositionFallback) {
+             const viewport = state.scrollLength - getContentInsetTop(ctx) - getContentInsetEnd(ctx);
+             const previousSpace = viewport - Math.max(0, prevSize - ctx.scrollAxisGap);
+@@ -9024,7 +9028,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,
@@ -67,10 +180,23 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..43db6848f3303fe6628e2402ce6d7df6
          var _a3;
          return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
 diff --git a/react-native.web.mjs b/react-native.web.mjs
-index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..590710611f4ceb3b77d84883d2ac196adb3ba5c0 100644
+index 801cd3d..55daf49 100644
 --- a/react-native.web.mjs
 +++ b/react-native.web.mjs
-@@ -9003,7 +9003,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -1915,7 +1915,11 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+         const targetIndex = scrollingTo.index;
+         const newSize = getItemSize(ctx, getId(state, targetIndex), targetIndex, state.props.data[targetIndex]);
+         const prevSize = scrollingTo.itemSize;
+-        if (prevSize !== void 0 && newSize !== prevSize) {
++        // A data change moved the end follow to a new last row and retargets it to the new end: the old
++        // and new last rows' sizes say nothing about how far the end moved.
++        if (scrollingTo.isScrollToEnd && targetIndex !== scrollTarget) {
++          scrollingTo.itemSize = newSize;
++        } else if (prevSize !== void 0 && newSize !== prevSize) {
+           if (scrollingTo.viewPositionFallback) {
+             const viewport = state.scrollLength - getContentInsetTop(ctx) - getContentInsetEnd(ctx);
+             const previousSpace = viewport - Math.max(0, prevSize - ctx.scrollAxisGap);
+@@ -9003,7 +9007,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,
@@ -83,10 +209,23 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..590710611f4ceb3b77d84883d2ac196a
          var _a3;
          return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
 diff --git a/react.js b/react.js
-index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee5981322d28 100644
+index ca0217a..d4b3bfd 100644
 --- a/react.js
 +++ b/react.js
-@@ -6415,7 +6415,8 @@ function useOnLayoutSync({
+@@ -1936,7 +1936,11 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+         const targetIndex = scrollingTo.index;
+         const newSize = getItemSize(ctx, getId(state, targetIndex), targetIndex, state.props.data[targetIndex]);
+         const prevSize = scrollingTo.itemSize;
+-        if (prevSize !== void 0 && newSize !== prevSize) {
++        // A data change moved the end follow to a new last row and retargets it to the new end: the old
++        // and new last rows' sizes say nothing about how far the end moved.
++        if (scrollingTo.isScrollToEnd && targetIndex !== scrollTarget) {
++          scrollingTo.itemSize = newSize;
++        } else if (prevSize !== void 0 && newSize !== prevSize) {
+           if (scrollingTo.viewPositionFallback) {
+             const viewport = state.scrollLength - getContentInsetTop(ctx) - getContentInsetEnd(ctx);
+             const previousSpace = viewport - Math.max(0, prevSize - ctx.scrollAxisGap);
+@@ -6415,7 +6419,8 @@ function useOnLayoutSync({
    onLayoutProp,
    onLayoutChange,
    webLayoutResync,
@@ -96,7 +235,7 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
  }, deps) {
    const callbacks = useLatestRef({ onLayoutChange, onLayoutProp, webLayoutResync });
    const onExternalLayout = React3.useCallback(
-@@ -6448,7 +6449,7 @@ function useOnLayoutSync({
+@@ -6448,7 +6453,7 @@ function useOnLayoutSync({
        emit(toLayout(rect), true);
        prevRect = rect;
      }
@@ -105,7 +244,7 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
        var _a4, _b2, _c;
        const target = entry.target instanceof HTMLElement ? entry.target : void 0;
        const borderBoxSize = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize;
-@@ -6466,7 +6467,30 @@ function useOnLayoutSync({
+@@ -6466,7 +6471,30 @@ function useOnLayoutSync({
          emit(toLayout(rectObserved), false);
        }
      });
@@ -137,7 +276,7 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
    return webExternalScroll ? { onLayout: onExternalLayout } : {};
  }
  function toLayout(rect) {
-@@ -7842,10 +7866,10 @@ function useStableRenderComponent(renderComponent, mapProps) {
+@@ -7842,10 +7870,10 @@ function useStableRenderComponent(renderComponent, mapProps) {
      [mapPropsRef, renderComponentRef]
    );
  }
@@ -150,7 +289,7 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
    return /* @__PURE__ */ React3__namespace.createElement("div", { ...rest, ref }, children);
  };
  var subscribeScreenReader = () => () => {
-@@ -7922,6 +7946,16 @@ var ListComponent = typedMemo(function ListComponent2({
+@@ -7922,6 +7950,16 @@ var ListComponent = typedMemo(function ListComponent2({
    );
    const ScrollComponent = renderScrollComponent ? CustomScrollComponent : ListComponentScrollView;
    const SnapOrScroll = snapToIndices ? SnapWrapper : ScrollComponent;
@@ -167,7 +306,7 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
    const updateFooterSize = React3.useCallback(
      (size, afterSizeUpdate) => {
        var _a4;
-@@ -7976,7 +8010,7 @@ var ListComponent = typedMemo(function ListComponent2({
+@@ -7976,7 +8014,7 @@ var ListComponent = typedMemo(function ListComponent2({
      },
      [horizontal, onLayoutFooter, updateFooterSize]
    );
@@ -176,7 +315,7 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
    const renderRows = canRender && !ListEmptyComponent;
    const extentFooter = void 0;
    return /* @__PURE__ */ React3__namespace.createElement(
-@@ -8000,7 +8034,7 @@ var ListComponent = typedMemo(function ListComponent2({
+@@ -8000,7 +8038,7 @@ var ListComponent = typedMemo(function ListComponent2({
        style: autoOtherAxisStyle ? [autoOtherAxisStyle, style] : style
      },
      Platform.OS !== "web",
@@ -185,7 +324,7 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
      ListEmptyComponent && getComponent(ListEmptyComponent),
      shouldRenderAlignItemsAtEndSpacer && /* @__PURE__ */ React3__namespace.createElement(AlignItemsAtEndSpacer, { horizontal }),
      (renderRows || extentFooter) && /* @__PURE__ */ React3__namespace.createElement(
-@@ -8909,7 +8943,12 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -8909,7 +8947,12 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
          runScrollRequest(
            pendingScroll.token,
            state.pendingScrollResolve,
@@ -199,7 +338,7 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
            () => isScrollToIndexReady(state.props.data.length - 1, true)
          );
        }
-@@ -9024,7 +9063,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -9024,7 +9067,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,
@@ -212,10 +351,23 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
          var _a3;
          return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
 diff --git a/react.mjs b/react.mjs
-index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc533c597599 100644
+index 801cd3d..791b0a8 100644
 --- a/react.mjs
 +++ b/react.mjs
-@@ -6394,7 +6394,8 @@ function useOnLayoutSync({
+@@ -1915,7 +1915,11 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+         const targetIndex = scrollingTo.index;
+         const newSize = getItemSize(ctx, getId(state, targetIndex), targetIndex, state.props.data[targetIndex]);
+         const prevSize = scrollingTo.itemSize;
+-        if (prevSize !== void 0 && newSize !== prevSize) {
++        // A data change moved the end follow to a new last row and retargets it to the new end: the old
++        // and new last rows' sizes say nothing about how far the end moved.
++        if (scrollingTo.isScrollToEnd && targetIndex !== scrollTarget) {
++          scrollingTo.itemSize = newSize;
++        } else if (prevSize !== void 0 && newSize !== prevSize) {
+           if (scrollingTo.viewPositionFallback) {
+             const viewport = state.scrollLength - getContentInsetTop(ctx) - getContentInsetEnd(ctx);
+             const previousSpace = viewport - Math.max(0, prevSize - ctx.scrollAxisGap);
+@@ -6394,7 +6398,8 @@ function useOnLayoutSync({
    onLayoutProp,
    onLayoutChange,
    webLayoutResync,
@@ -225,7 +377,7 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
  }, deps) {
    const callbacks = useLatestRef({ onLayoutChange, onLayoutProp, webLayoutResync });
    const onExternalLayout = useCallback(
-@@ -6427,7 +6428,7 @@ function useOnLayoutSync({
+@@ -6427,7 +6432,7 @@ function useOnLayoutSync({
        emit(toLayout(rect), true);
        prevRect = rect;
      }
@@ -234,7 +386,7 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
        var _a4, _b2, _c;
        const target = entry.target instanceof HTMLElement ? entry.target : void 0;
        const borderBoxSize = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize;
-@@ -6445,7 +6446,30 @@ function useOnLayoutSync({
+@@ -6445,7 +6450,30 @@ function useOnLayoutSync({
          emit(toLayout(rectObserved), false);
        }
      });
@@ -266,7 +418,7 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
    return webExternalScroll ? { onLayout: onExternalLayout } : {};
  }
  function toLayout(rect) {
-@@ -7821,10 +7845,10 @@ function useStableRenderComponent(renderComponent, mapProps) {
+@@ -7821,10 +7849,10 @@ function useStableRenderComponent(renderComponent, mapProps) {
      [mapPropsRef, renderComponentRef]
    );
  }
@@ -279,7 +431,7 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
    return /* @__PURE__ */ React3.createElement("div", { ...rest, ref }, children);
  };
  var subscribeScreenReader = () => () => {
-@@ -7901,6 +7925,16 @@ var ListComponent = typedMemo(function ListComponent2({
+@@ -7901,6 +7929,16 @@ var ListComponent = typedMemo(function ListComponent2({
    );
    const ScrollComponent = renderScrollComponent ? CustomScrollComponent : ListComponentScrollView;
    const SnapOrScroll = snapToIndices ? SnapWrapper : ScrollComponent;
@@ -296,7 +448,7 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
    const updateFooterSize = useCallback(
      (size, afterSizeUpdate) => {
        var _a4;
-@@ -7955,7 +7989,7 @@ var ListComponent = typedMemo(function ListComponent2({
+@@ -7955,7 +7993,7 @@ var ListComponent = typedMemo(function ListComponent2({
      },
      [horizontal, onLayoutFooter, updateFooterSize]
    );
@@ -305,7 +457,7 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
    const renderRows = canRender && !ListEmptyComponent;
    const extentFooter = void 0;
    return /* @__PURE__ */ React3.createElement(
-@@ -7979,7 +8013,7 @@ var ListComponent = typedMemo(function ListComponent2({
+@@ -7979,7 +8017,7 @@ var ListComponent = typedMemo(function ListComponent2({
        style: autoOtherAxisStyle ? [autoOtherAxisStyle, style] : style
      },
      Platform.OS !== "web",
@@ -314,7 +466,7 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
      ListEmptyComponent && getComponent(ListEmptyComponent),
      shouldRenderAlignItemsAtEndSpacer && /* @__PURE__ */ React3.createElement(AlignItemsAtEndSpacer, { horizontal }),
      (renderRows || extentFooter) && /* @__PURE__ */ React3.createElement(
-@@ -8888,7 +8922,12 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -8888,7 +8926,12 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
          runScrollRequest(
            pendingScroll.token,
            state.pendingScrollResolve,
@@ -328,7 +480,7 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
            () => isScrollToIndexReady(state.props.data.length - 1, true)
          );
        }
-@@ -9003,7 +9042,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -9003,7 +9046,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,
