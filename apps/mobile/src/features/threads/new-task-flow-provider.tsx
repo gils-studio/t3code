@@ -497,16 +497,19 @@ export function NewTaskFlowProvider(
     selectedProjectDraft.modelSelection ?? null,
     selectedProject?.id ?? null,
   );
-  const projectDefaultModelSelection = resolveDefaultableModelSelection(
-    selectedEnvironmentServerConfig,
-    projectSettings.settings.defaultModelSelection,
-    selectedProject?.id ?? null,
-  );
   const stickyModelSelection = resolveDefaultableModelSelection(
     selectedEnvironmentServerConfig,
     storedStickyModelSelection,
     selectedProject?.id ?? null,
   );
+  // Fork: each phone keeps its own default; the host's default applies only until this phone has picked one.
+  const projectDefaultModelSelection = stickyModelSelection
+    ? null
+    : resolveDefaultableModelSelection(
+        selectedEnvironmentServerConfig,
+        projectSettings.settings.defaultModelSelection,
+        selectedProject?.id ?? null,
+      );
   const modelOptions = buildModelOptions(
     selectedEnvironmentServerConfig,
     draftModelSelection ?? projectDefaultModelSelection ?? stickyModelSelection,
