@@ -1,9 +1,11 @@
 import { AppActivityIndicator } from "./AppActivityIndicator";
 import { Column, Text as NativeText, RNHostView } from "@expo/ui/jetpack-compose";
+import { clickable, semantics } from "@expo/ui/jetpack-compose/modifiers";
 import { useGT } from "gt-react-native";
 import { use, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
+import type { AppBarTitleAction } from "./AppBar.types";
 import type { AppSymbolName } from "./AppSymbol";
 import { NativeAppBar } from "./NativeAppBar.android";
 import { IconButton } from "./IconButton";
@@ -41,6 +43,7 @@ export function AndroidHeaderIconButton(props: {
 export function AndroidScreenHeader(props: {
   readonly title: string;
   readonly titleContent?: ReactNode;
+  readonly titleAction?: AppBarTitleAction;
   readonly subtitle?: string | null;
   readonly actions?: ReadonlyArray<AndroidHeaderAction>;
   readonly leading?: ReactNode;
@@ -60,6 +63,14 @@ export function AndroidScreenHeader(props: {
     props.actions ?? [],
     headerWidth >= 600,
   );
+  const titleModifiers = props.titleAction
+    ? [
+        clickable(props.titleAction.onPress),
+        semantics({
+          contentDescription: `${props.title}, ${props.titleAction.accessibilityHint}`,
+        }),
+      ]
+    : undefined;
 
   return (
     <View
@@ -101,6 +112,7 @@ export function AndroidScreenHeader(props: {
             </RNHostView>
           ) : !props.subtitle ? (
             <NativeText
+              modifiers={titleModifiers}
               color={colors["--color-header-foreground"]}
               maxLines={1}
               overflow="ellipsis"
@@ -109,7 +121,7 @@ export function AndroidScreenHeader(props: {
               {props.title}
             </NativeText>
           ) : (
-            <Column>
+            <Column modifiers={titleModifiers}>
               <NativeText
                 color={colors["--color-header-foreground"]}
                 maxLines={1}

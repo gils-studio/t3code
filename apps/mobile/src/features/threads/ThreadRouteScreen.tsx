@@ -150,6 +150,7 @@ import { useStartSideChat } from "./useStartSideChat";
 import { useThreadStatusAnnouncements } from "./useThreadStatusAnnouncements";
 import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { useThreadListActions } from "../home/useThreadListActions";
 
 function firstRouteParam(value: string | string[] | undefined): string | null {
   const first = Array.isArray(value) ? value[0] : value;
@@ -625,6 +626,7 @@ function ThreadRouteContent(
     selectedEnvironmentConnection,
   } = useThreadSelection();
   useRememberThreadProject(selectedThreadProject);
+  const { renameThread } = useThreadListActions();
   const canOperateThread = useEnvironmentScope(
     selectedThread?.environmentId ?? null,
     AuthOrchestrationOperateScope,
@@ -1383,6 +1385,14 @@ function ThreadRouteContent(
           props.inspectorPresentation ? null : (
             <ThreadRouteHeader
               title={selectedThread.title}
+              titleAction={
+                canOperateThread
+                  ? {
+                      accessibilityHint: gt`Rename thread`,
+                      onPress: () => renameThread(selectedThread),
+                    }
+                  : undefined
+              }
               project={selectedThreadProject}
               statusLabel={threadStatusLabel}
               environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
