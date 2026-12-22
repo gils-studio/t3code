@@ -15,6 +15,7 @@ import { Pressable, View } from "react-native";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { AndroidAnchoredMenu } from "./AndroidAnchoredMenu.android";
 import { AndroidHeaderIconButton } from "./AndroidScreenHeader.android";
+import type { AppBarTitleAction } from "./AppBar.types";
 import { AppText } from "./AppText";
 import { NativeAppBar } from "./NativeAppBar.android";
 import { useControlTheme } from "./useControlTheme";
@@ -30,6 +31,7 @@ const ACTION_END_INSET = 4;
 export interface WorkspaceAppBarProps {
   readonly title: string;
   readonly titleContent?: ReactNode;
+  readonly titleAction?: AppBarTitleAction;
   readonly search?: {
     readonly accessibilityLabel: string;
     readonly active: boolean;
@@ -192,11 +194,30 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
                   className="justify-center"
                   style={{ height: ACTION_SIZE }}
                 >
-                  {props.titleContent ?? (
-                    <AppText textRole="title" numberOfLines={1} className="text-header-foreground">
-                      {props.title}
-                    </AppText>
-                  )}
+                  {props.titleContent ??
+                    (props.titleAction ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityHint={props.titleAction.accessibilityHint}
+                        onPress={props.titleAction.onPress}
+                      >
+                        <AppText
+                          textRole="title"
+                          numberOfLines={1}
+                          className="text-header-foreground"
+                        >
+                          {props.title}
+                        </AppText>
+                      </Pressable>
+                    ) : (
+                      <AppText
+                        textRole="title"
+                        numberOfLines={1}
+                        className="text-header-foreground"
+                      >
+                        {props.title}
+                      </AppText>
+                    ))}
                 </View>
               </RNHostView>
             }
