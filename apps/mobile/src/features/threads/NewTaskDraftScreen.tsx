@@ -640,26 +640,6 @@ export function NewTaskDraftScreen(props: {
       ),
     );
   };
-  useVoiceNewChat(flow.draftKey, {
-    start: () => {
-      if (cloneBlocksStart || !isIncomingShareReady || isImportingShare) return null;
-      // Queued like a start without a connection, which picks its checkout when it leaves.
-      const message = flow.buildPendingTaskMessage(creationMetadata, {
-        voice: voiceThreadStartOf({ id: "" }),
-      });
-      if (!message?.modelSelection || !message.creation) return null;
-      const modelUnavailable =
-        environmentConnected &&
-        isModelSelectionUnavailable(
-          selectedEnvironmentServerConfig,
-          message.modelSelection,
-          message.creation.projectId,
-        );
-      return modelUnavailable ? null : message;
-    },
-    opened: openStartedChat,
-  });
-
   // One recheck per send: the send that follows a move goes out from the new machine.
   const rebalancedToRef = useRef<EnvironmentId | null>(null);
   const rebalancingRef = useRef(false);
@@ -848,6 +828,35 @@ export function NewTaskDraftScreen(props: {
             ? gt`Choose a base branch before creating a worktree.`
             : null
       : gt`Wait for shared content to finish importing.`;
+  useVoiceNewChat(flow.draftKey, {
+    start: () => {
+      if (cloneBlocksStart || !isIncomingShareReady || isImportingShare) return null;
+      // Queued like a start without a connection, which picks its checkout when it leaves.
+      const message = flow.buildPendingTaskMessage(creationMetadata, {
+        voice: voiceThreadStartOf({ id: "" }),
+      });
+      if (!message?.modelSelection || !message.creation) return null;
+      const modelUnavailable =
+        environmentConnected &&
+        isModelSelectionUnavailable(
+          selectedEnvironmentServerConfig,
+          message.modelSelection,
+          message.creation.projectId,
+        );
+      return modelUnavailable ? null : message;
+    },
+    opened: (message) => {
+      // Says what held this screen back while its recording was transcribed.
+      console.warn("[voice] a new chat opened without its screen's own send", {
+        setupBlockReason,
+        attachmentBlockReason,
+        submitting: flow.submitting,
+        moving: sendAfterMove !== null,
+        hasModel: flow.selectedModel !== null,
+      });
+      openStartedChat(message);
+    },
+  });
   // A recording sent here stands in for its chat until the chat holds it (see newChatVoiceItem).
   const sentVoice = newChatVoiceItem(useVoiceOutboxItems(), flow.draftKey);
   const [stalledVoiceStart, setStalledVoiceStart] = useState<string | null>(null);
