@@ -81,12 +81,12 @@ import {
 import {
   enqueueWithPendingVoice,
   startChatWithVoice,
-  useVoiceOutboxItems,
   type VoiceThreadStart,
 } from "../voice-input/voiceOutboxRuntime";
 import { isInFlight } from "../voice-input/voiceOutbox";
 import { useVoiceNewChat } from "../voice-input/voiceSentDraft";
-import { newChatVoiceItem, voiceThreadStartOf } from "../voice-input/voiceThreadMessages";
+import { voiceThreadStartOf } from "../voice-input/voiceThreadMessages";
+import { useNewChatVoice } from "../voice-input/useNewChatVoice";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import { NewChatVoiceMessage } from "../voice-input/NewChatVoiceMessage";
 import {
@@ -632,7 +632,9 @@ export function NewTaskDraftScreen(props: {
     locked: isComposerInteractionLocked,
   });
 
+  const [chatStarted, setChatStarted] = useState(false);
   const openStartedChat = (message: QueuedThreadMessage) => {
+    setChatStarted(true);
     promptInputRef.current?.blur();
     navigation.dispatch(
       CommonActions.setParams(
@@ -858,7 +860,7 @@ export function NewTaskDraftScreen(props: {
     },
   });
   // A recording sent here stands in for its chat until the chat holds it (see newChatVoiceItem).
-  const sentVoice = newChatVoiceItem(useVoiceOutboxItems(), flow.draftKey);
+  const { sent: sentVoice, shown: shownVoice } = useNewChatVoice(flow.draftKey, chatStarted);
   const [stalledVoiceStart, setStalledVoiceStart] = useState<string | null>(null);
   // The chat opens at once and holds the message until its words are in, as in a chat.
   // Each change that may lift a block is worth another try while the recording is on its way.
@@ -904,7 +906,7 @@ export function NewTaskDraftScreen(props: {
   }, [sendAfterMove, shownEnvironmentId]);
   // While it starts the note stays "Opening the chat…", which says the same.
   const voiceWaitNote =
-    setupBlockReason !== null && !flow.submitting
+    setupBlockReason !== null && !flow.submitting && !chatStarted
       ? gt`The chat opens once this is done: ${{ reason: setupBlockReason }}`
       : stalledVoiceStart !== null && stalledVoiceStart === voiceStartKey
         ? gt`The chat opens once the words are in.`
@@ -1011,7 +1013,7 @@ export function NewTaskDraftScreen(props: {
   );
   // The nested hero scroll view does not receive UIKit's automatic navigation inset in split columns.
   const heroViewport = (headerInset: number, bottomInset: number, viewportHeight: number) =>
-    viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT && sentVoice === null ? null : (
+    viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT && shownVoice === null ? null : (
       <NativeScrollEdgeEffectsContext
         value={{ top: "hidden", bottom: "hidden", left: "hidden", right: "hidden" }}
       >
@@ -1039,7 +1041,7 @@ export function NewTaskDraftScreen(props: {
             testID="new-task-hero-scroll"
           >
             <View style={{ flexGrow: 1 }} />
-            {sentVoice ? <NewChatVoiceMessage item={sentVoice} waitNote={voiceWaitNote} /> : hero}
+            {shownVoice ? <NewChatVoiceMessage item={shownVoice} waitNote={voiceWaitNote} /> : hero}
             <View style={{ flexGrow: 2 }} />
           </ScrollView>
         </View>
