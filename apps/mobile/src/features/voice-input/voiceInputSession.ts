@@ -157,8 +157,8 @@ export class VoiceInputSession {
   /** Stops whatever this owner dictates, without an undo: its draft is going away. */
   cancel(ownerKey: string | null): void {
     if (ownerKey === null || this.ownerKey !== ownerKey) return;
-    this.controller.cancel();
     this.dictation.end();
+    this.controller.cancel();
   }
 
   retry(): Promise<void> {

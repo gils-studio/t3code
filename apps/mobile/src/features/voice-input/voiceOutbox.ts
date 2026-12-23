@@ -245,6 +245,8 @@ export type VoiceOutboxDependencies = {
   readonly placeDraft: (ownerKey: string, id: string, text: string) => Promise<void>;
   /** Without a composer listening the text simply stays in the draft. */
   readonly submitDraft: (ownerKey: string) => void;
+  /** Sends the draft from its composer, now or as soon as that opens. */
+  readonly requestDraftSend: (ownerKey: string) => void;
   /** An open new-chat screen answers by moving to a thread, see holdThreadMessage. */
   readonly startThread: (ownerKey: string, id: string, previewText: string) => void;
   readonly heldMessages: {
@@ -327,6 +329,10 @@ export const isPendingDraftItem = (item: VoiceOutboxItem, ownerKey: string) =>
 export const isInFlight = (item: VoiceOutboxItem) =>
   item.phase === "uploading" || item.phase === "processing";
 
+/** Finished, but its audio has not moved into outbox storage yet, so nothing can upload it. */
+const awaitsStorage = (item: VoiceOutboxItem) =>
+  item.phase === "uploading" && item.sourceUri !== null;
+
 /**
  * Anything but a recording still running, or words a reachable service is already sending: their
  * message is on the way, and its own retries end in a failure the phone handles.
@@ -406,10 +412,15 @@ export class VoiceOutbox {
   /** Recordings cut off by a crash are as valuable as finished ones: they become draft text. */
   recover(): Promise<void> {
     return this.enqueue(async () => {
-      for (const item of await this.dependencies.store.list()) this.items.set(item.id, item);
+      // One begun before this ran is still being recorded, not cut off.
+      const stored = (await this.dependencies.store.list()).filter(({ id }) => !this.items.has(id));
+      for (const item of stored) this.items.set(item.id, item);
       this.publish();
-      for (const item of this.items.values()) {
-        if (item.phase === "recording") await this.deliver({ ...item, mode: "draft" });
+      for (const item of stored) {
+        if (item.phase === "recording") {
+          const recordedMs = Math.max(0, this.dependencies.now() - item.createdAt);
+          await this.deliver({ ...item, mode: "draft", recordedMs });
+        } else if (awaitsStorage(item)) await this.deliver(item);
       }
       this.resumeUploads();
     });
@@ -418,7 +429,7 @@ export class VoiceOutbox {
   /** Scheduled uploads survive on their own; this covers a client that appeared later. */
   resumeUploads(): void {
     for (const item of this.items.values()) {
-      if (item.phase === "uploading")
+      if (item.phase === "uploading" && !awaitsStorage(item))
         this.dependencies.getClient(item.environmentId)?.enqueueUpload(item);
     }
     this.schedulePoll();
@@ -434,12 +445,10 @@ export class VoiceOutbox {
 
   createHandoff(target: VoiceHandoffTarget): VoiceRecordingHandoff {
     let id: string | null = null;
-    const begin = (uri: string) => {
-      const itemId = this.dependencies.newId();
-      id = itemId;
+    const begin = (uri: string): VoiceOutboxItem => {
       const speaker = this.dependencies.speaker();
-      return this.persist({
-        id: itemId,
+      const item: VoiceOutboxItem = {
+        id: this.dependencies.newId(),
         ownerKey: target.ownerKey,
         threadId: target.threadId,
         mode: "draft",
@@ -458,7 +467,10 @@ export class VoiceOutbox {
         target.threadEnvironmentId !== target.environmentId
           ? { threadEnvironmentId: target.threadEnvironmentId }
           : {}),
-      });
+      };
+      id = item.id;
+      this.show(item);
+      return item;
     };
     return {
       recordingLimitSeconds: VOICE_SERVER_RECORDING_LIMIT_SECONDS,
@@ -466,9 +478,11 @@ export class VoiceOutbox {
         if (target.threadId !== null) {
           this.dependencies.warmThread?.(target.environmentId, target.threadId);
         }
+        const item = begin(uri);
+        this.dependencies.live.start(item.id, uri, item.language);
         void this.enqueue(async () => {
-          await begin(uri);
-          this.dependencies.live.start(id!, uri, this.dependencies.language());
+          // One that finished while the queue was busy stores itself.
+          if (this.items.get(item.id) === item) await this.dependencies.store.save(item);
         });
       },
       recordingFinished: (uri, disposition) => {
@@ -484,38 +498,45 @@ export class VoiceOutbox {
             : disposition;
         // Markers of recordings that failed stay behind in the draft: the service sends plain text.
         const prefixText = mode === "send" ? removeVoiceMarkers(target.readDraftText()).trim() : "";
+        const submitDraft = disposition === "send" && mode === "draft" && !joinsEarlier;
+        const recorded = (id === null ? undefined : this.items.get(id)) ?? begin(uri);
+        const previewText = this.dependencies.live.getText();
+        this.dependencies.live.stop();
+        const finished: VoiceOutboxItem = {
+          ...recorded,
+          mode,
+          submitDraft,
+          prefixText,
+          sourceUri: uri,
+          phase: "uploading",
+          recordedMs: Math.max(0, this.dependencies.now() - recorded.createdAt),
+          ...(previewText ? { previewText } : {}),
+          ...(mode === "send" && target.steersActiveTurn?.() ? { steers: true } : {}),
+        };
+        // In the same tick, because the composer unlocks right after it: words left in the draft
+        // could be sent a second time, and a recording not yet pending would miss its message.
+        this.show(finished);
+        if (mode === "send") target.clearDraftText();
+        // Before the composer is asked to send: the message reads its words' place from the draft.
+        else target.placeMarker?.(voiceMarker(finished.id, previewText));
+        // Beside the queue: the text just left the draft, so it must not wait to be stored.
+        const saved = this.dependencies.store.save(finished).catch(() => {});
         void this.enqueue(async () => {
-          const previewText = this.dependencies.live.getText();
-          this.dependencies.live.stop();
-          if (id === null) await begin(uri);
-          const item = this.items.get(id!);
-          if (!item) return;
-          const submitDraft = disposition === "send" && mode === "draft" && !joinsEarlier;
-          const finished = {
-            ...item,
-            mode,
-            submitDraft,
-            prefixText,
-            sourceUri: uri,
-            ...(previewText ? { previewText } : {}),
-          };
-          const delivered: VoiceOutboxItem =
-            mode === "send" && target.steersActiveTurn?.()
-              ? { ...finished, steers: true }
-              : finished;
-          // The typed text may only leave the draft once it is stored with the recording.
-          await this.persist(delivered);
-          if (mode === "send") target.clearDraftText();
-          // Before the composer is asked to send: the message reads its words' place from the draft.
-          else target.placeMarker?.(voiceMarker(id!, previewText));
-          await this.deliver(delivered);
-          if (submitDraft) this.dependencies.startThread(target.ownerKey, id!, previewText);
-          if (joinsEarlier) this.dependencies.submitDraft(target.ownerKey);
+          await saved;
+          try {
+            await this.deliver(finished);
+          } catch {
+            // Kept in memory with its text, for Retry or Dismiss.
+            this.show({ ...finished, phase: "failed", error: NOT_SAVED });
+            return;
+          }
+          if (submitDraft) this.dependencies.startThread(target.ownerKey, finished.id, previewText);
+          if (joinsEarlier) this.dependencies.requestDraftSend(target.ownerKey);
         });
       },
       recordingDiscarded: () => {
+        this.dependencies.live.stop();
         void this.enqueue(async () => {
-          this.dependencies.live.stop();
           if (id !== null) await this.forget(id);
         });
       },
@@ -728,7 +749,7 @@ export class VoiceOutbox {
       for (const { id } of [...this.items.values()].filter(isInFlight)) {
         // Read again: an earlier recording finishing in this round stores its words on its carrier.
         const listed = this.items.get(id);
-        if (!listed || !isInFlight(listed)) continue;
+        if (!listed || !isInFlight(listed) || awaitsStorage(listed)) continue;
         // Its job is done; it only waits for the earlier recordings it carries. Looking again
         // costs nothing and finishes one whose last earlier recording landed before a crash.
         if (waitsForEarlier(listed)) {
@@ -1296,15 +1317,12 @@ export class VoiceOutbox {
     return true;
   }
 
-  private async persist(next: VoiceOutboxItem): Promise<void> {
-    const stopped =
-      next.phase !== "recording" &&
-      next.recordedMs === undefined &&
-      this.items.get(next.id)?.phase === "recording";
-    const item = stopped
-      ? { ...next, recordedMs: Math.max(0, this.dependencies.now() - next.createdAt) }
-      : next;
+  private async persist(item: VoiceOutboxItem): Promise<void> {
     await this.dependencies.store.save(item);
+    this.show(item);
+  }
+
+  private show(item: VoiceOutboxItem): void {
     this.items.set(item.id, item);
     this.publish();
   }

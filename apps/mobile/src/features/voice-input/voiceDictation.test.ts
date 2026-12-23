@@ -138,4 +138,17 @@ describe("dictation", () => {
     expect(plan.sendDraft).toHaveBeenCalledOnce();
     expect(session.getSnapshot().dictating).toBe(false);
   });
+
+  it("sends a dictation right after its pause once the last piece has stopped", async () => {
+    const session = createSession();
+    const { plan } = createPlan();
+    await session.start(plan.nextPiece(), plan);
+    session.dictation.pause();
+    session.dictation.send();
+    expect(session.getSnapshot().state.phase).toBe("transcribing");
+    expect(plan.sendDraft).not.toHaveBeenCalled();
+
+    await untilPhase(session, "idle");
+    expect(plan.sendDraft).toHaveBeenCalledOnce();
+  });
 });

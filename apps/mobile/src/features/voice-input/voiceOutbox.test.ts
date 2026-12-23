@@ -72,6 +72,7 @@ function harness(
   };
   const startThread = vi.fn<VoiceOutboxDependencies["startThread"]>();
   const submitDraft = vi.fn<(ownerKey: string) => void>();
+  const requestDraftSend = vi.fn<(ownerKey: string) => void>();
   const renewAccess = vi.fn<VoiceOutboxDependencies["renewAccess"]>(async () => {});
   const warmThread = vi.fn<NonNullable<VoiceOutboxDependencies["warmThread"]>>();
   const outcomes: VoiceOutcome[] = [];
@@ -81,6 +82,7 @@ function harness(
     renewAccess,
     placeDraft,
     submitDraft,
+    requestDraftSend,
     startThread,
     heldMessages,
     live,
@@ -137,6 +139,7 @@ function harness(
     drafts,
     placeDraft,
     submitDraft,
+    requestDraftSend,
     startThread,
     heldMessages,
     handoff,
@@ -197,6 +200,32 @@ describe("VoiceOutbox", () => {
     });
     expect(h.readDraftText()).toBe("");
     expect(h.client.enqueueUpload).toHaveBeenCalled();
+  });
+
+  it("a sent recording takes the draft along at once, even while a host is slow to answer", async () => {
+    const h = harness({ saved: [item({ id: "other", ownerKey: "other", phase: "processing" })] });
+    await h.outbox.recover();
+    h.client.fetchJob.mockReturnValue(new Promise(() => {}));
+    void h.outbox.poll();
+    await vi.waitFor(() => expect(h.client.fetchJob).toHaveBeenCalled());
+
+    h.handoff.recordingStarted("file:///cache/a.aac");
+    h.handoff.recordingFinished("file:///cache/a.aac", "send");
+    expect(h.readDraftText()).toBe("");
+    expect(h.stored.get("voice-1")).toMatchObject({ mode: "send", prefixText: "typed" });
+  });
+
+  it("a sent recording that cannot be stored keeps its typed text for Retry", async () => {
+    const h = harness();
+    const full = vi.spyOn(h.stored, "set").mockImplementation(() => {
+      throw new Error("storage full");
+    });
+    await h.finish("send");
+    expect(h.outbox.getSnapshot()).toMatchObject([{ phase: "failed", prefixText: "typed" }]);
+
+    full.mockRestore();
+    await h.outbox.retry("voice-1");
+    expect(h.stored.get("voice-1")).toMatchObject({ phase: "uploading", prefixText: "typed" });
   });
 
   it("forgets a sent recording only after the server finished it", async () => {
@@ -663,7 +692,7 @@ describe("VoiceOutbox", () => {
       await h.outbox.poll();
       expect(h.stored.get("voice-2")).toMatchObject({ mode: "draft", submitDraft: false });
       expect(h.readDraftText()).toBe("typed");
-      expect(h.submitDraft).toHaveBeenCalledExactlyOnceWith("owner");
+      expect(h.requestDraftSend).toHaveBeenCalledExactlyOnceWith("owner");
       expect(h.outbox.pendingDraftItemIds("owner")).toEqual(["voice-1", "voice-2"]);
     });
   });
@@ -821,6 +850,16 @@ describe("VoiceOutbox", () => {
     await h.outbox.poll();
     expect(h.drafts.get("owner")).toBe("hallo");
     expect(h.stored.size).toBe(0);
+  });
+
+  it("still sends a recording whose app died before its audio was stored", async () => {
+    const h = harness({
+      saved: [item({ mode: "send", prefixText: "typed", sourceUri: "file:///cache/a.aac" })],
+    });
+    await h.outbox.recover();
+    const delivered = { mode: "send", prefixText: "typed", phase: "uploading", sourceUri: null };
+    expect(h.stored.get("voice-1")).toMatchObject(delivered);
+    expect(h.client.enqueueUpload).toHaveBeenCalledWith(expect.objectContaining(delivered));
   });
 
   it("turns a recording cut off by a crash into a draft job", async () => {
