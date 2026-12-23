@@ -32,6 +32,8 @@ export type VoiceInputTarget = {
   readonly href?: string;
   /** Whether finishing with "send" sends the message instead of filling the draft. */
   readonly canSend?: () => boolean;
+  /** Whether that send needs no composer; otherwise the words land in the draft, which it sends. */
+  readonly sendsWithoutComposer?: () => boolean;
 };
 
 export type VoiceInputSnapshot = {
@@ -137,6 +139,10 @@ export class VoiceInputSession {
 
   canSend(): boolean {
     return this.target?.canSend?.() ?? false;
+  }
+
+  sendsWithoutComposer(): boolean {
+    return this.target?.sendsWithoutComposer?.() ?? false;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
