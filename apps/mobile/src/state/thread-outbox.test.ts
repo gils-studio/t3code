@@ -591,6 +591,15 @@ describe("thread outbox", () => {
         creation: { ...creationMessage.creation, branch: "" },
       }),
     ).toBe(false);
+    // Without a base the drain takes the repository's default (resolveQueuedWorktreeBase). Held back
+    // here instead, a chat its recording started before the refs were in stayed "Unsent" for good.
+    const { pullRequestReference: _, ...worktreeCreation } = creationMessage.creation;
+    expect(
+      isQueuedThreadCreationSendable({
+        ...creationMessage,
+        creation: { ...worktreeCreation, branch: null },
+      }),
+    ).toBe(true);
     const plainFolderCreation = {
       ...creationMessage,
       creation: {
