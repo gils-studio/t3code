@@ -251,6 +251,7 @@ export function useGlobalVoiceInput() {
     session,
     href: session.href,
     canSend: session.canSend(),
+    sendsWithoutComposer: session.sendsWithoutComposer(),
     pause: () => session.dictation.pause(),
     resume: () => void session.dictation.resume(),
     finish: () => session.dictation.finish(),

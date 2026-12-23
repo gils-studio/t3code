@@ -174,6 +174,8 @@ export function useVoiceInputController(input: {
         handoff,
         ...(captured.href ? { href: captured.href } : {}),
         canSend: () => handoff !== null && currentServerTarget()?.canSendText === true,
+        sendsWithoutComposer: () =>
+          handoff !== null && threadId !== null && serverTarget?.sendsThroughDraft() === false,
       };
     };
     void session.start(nextPiece(), {

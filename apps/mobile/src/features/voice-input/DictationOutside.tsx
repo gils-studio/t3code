@@ -112,10 +112,9 @@ function DictationMirror() {
     caption: caption?.text ?? "",
     captionKey: caption?.key ?? 0,
     captionMs: caption?.ms ?? 0,
-    // A recording goes out on its own unless earlier pieces are still on their way: then the
-    // composer sends them together.
+    // Earlier pieces still on their way go out in the same message, which the composer sends.
     sendsInPlace:
-      (phase === "recording" && progress === null) ||
+      (phase === "recording" && progress === null && voice.sendsWithoutComposer) ||
       (voice.ownerKey !== null && canSendVoiceDraftNow(voice.ownerKey)),
     labels: {
       channel: gt({ context: "Android notification channel name" })`Dictation`,
