@@ -14,6 +14,7 @@ import {
   holdEditingQueuedMessage,
   releaseEditingQueuedMessage,
 } from "../../state/use-thread-outbox";
+import { discardDraftVoice } from "../voice-input/discardDraftVoice";
 import { withThreadDismissal } from "./thread-dismissal";
 
 export function usePendingTaskListActions(
@@ -55,11 +56,13 @@ export function usePendingTaskListActions(
             onPress: () => {
               void withThreadDismissal(
                 pendingTask.key,
-                async () =>
+                async () => {
+                  await discardDraftVoice(pendingTask.draftKey);
                   clearComposerDraftContent(pendingTask.draftKey, {
                     clearModelSelection: true,
                     clearWorkspaceSelection: true,
-                  }),
+                  });
+                },
                 () => true,
               );
             },

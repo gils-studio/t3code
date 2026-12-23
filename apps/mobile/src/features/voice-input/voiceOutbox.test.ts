@@ -6,6 +6,7 @@ import {
   VoiceOutbox,
   type VoiceHandoffTarget,
   type VoiceJob,
+  type VoiceMessageHold,
   type VoiceOutcome,
   type VoiceOutboxDependencies,
   type VoiceOutboxItem,
@@ -72,7 +73,7 @@ function harness(
   };
   const startThread = vi.fn<VoiceOutboxDependencies["startThread"]>();
   const submitDraft = vi.fn<(ownerKey: string) => void>();
-  const requestDraftSend = vi.fn<(ownerKey: string) => void>();
+  const messageOfSentDraft = vi.fn<VoiceOutboxDependencies["messageOfSentDraft"]>(async () => null);
   const renewAccess = vi.fn<VoiceOutboxDependencies["renewAccess"]>(async () => {});
   const warmThread = vi.fn<NonNullable<VoiceOutboxDependencies["warmThread"]>>();
   const outcomes: VoiceOutcome[] = [];
@@ -82,7 +83,7 @@ function harness(
     renewAccess,
     placeDraft,
     submitDraft,
-    requestDraftSend,
+    messageOfSentDraft,
     startThread,
     heldMessages,
     live,
@@ -139,7 +140,7 @@ function harness(
     drafts,
     placeDraft,
     submitDraft,
-    requestDraftSend,
+    messageOfSentDraft,
     startThread,
     heldMessages,
     handoff,
@@ -170,6 +171,14 @@ const item = (overrides: Partial<VoiceOutboxItem>): VoiceOutboxItem => ({
   createdAt: 1,
   ...overrides,
 });
+
+const holding = (
+  held: VoiceMessageHold["held"],
+  ownerKey: string,
+  prefixText: string,
+  enqueueMessage: VoiceMessageHold["enqueueMessage"],
+  earlierIds: ReadonlyArray<string> = [],
+): VoiceMessageHold => ({ held, ownerKey, prefixText, enqueueMessage, earlierIds });
 
 describe("VoiceOutbox", () => {
   it("starts the thread's agent session as soon as the recording starts", () => {
@@ -213,6 +222,37 @@ describe("VoiceOutbox", () => {
     h.handoff.recordingFinished("file:///cache/a.aac", "send");
     expect(h.readDraftText()).toBe("");
     expect(h.stored.get("voice-1")).toMatchObject({ mode: "send", prefixText: "typed" });
+  });
+
+  it("a host slow to answer holds up neither another recording nor a message", async () => {
+    const h = harness({
+      saved: [
+        item({ id: "slow", environmentId: "away", phase: "processing" }),
+        item({ id: "other", ownerKey: "other", environmentId: "env", phase: "processing" }),
+      ],
+    });
+    await h.outbox.recover();
+    h.host("away").client.fetchJob.mockReturnValue(new Promise(() => {}));
+    h.jobs.set("other", h.done("hallo"));
+    void h.outbox.poll();
+    await vi.waitFor(() => expect(h.drafts.get("other")).toBe("hallo"));
+    void h.outbox.poll();
+
+    const held = {
+      environmentId: "env",
+      threadId: "thread",
+      messageId: "message",
+      draftKey: "owner",
+      sendsAlone: false,
+    };
+    await expect(
+      h.outbox.holdThreadMessage(
+        "slow",
+        holding(held, "thread-key", "", async () => {}),
+      ),
+    ).resolves.toBe(true);
+    // Asked once until it answers, however many rounds pass meanwhile.
+    expect(h.host("away").client.fetchJob).toHaveBeenCalledOnce();
   });
 
   it("a sent recording that cannot be stored keeps its typed text for Retry", async () => {
@@ -293,7 +333,7 @@ describe("VoiceOutbox", () => {
       const h = await sendFromNewChat(speaker);
       const enqueue = vi.fn(async () => {});
       const hold = () =>
-        h.outbox.holdThreadMessage("voice-1", held, "thread-key", prefixText, enqueue);
+        h.outbox.holdThreadMessage("voice-1", holding(held, "thread-key", prefixText, enqueue));
       expect(await hold()).toBe(true);
       return { ...h, enqueue };
     };
@@ -307,7 +347,8 @@ describe("VoiceOutbox", () => {
         await vi.advanceTimersByTimeAsync(1_000);
         expect(h.client.fetchJob).toHaveBeenCalledWith("voice-1");
 
-        const other = await sendFromNewChat();
+        const other = harness();
+        await other.finish("draft");
         other.outbox.setForeground(true);
         other.outbox.setForeground(false);
         other.client.fetchJob.mockClear();
@@ -323,6 +364,40 @@ describe("VoiceOutbox", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("goes out by itself after a restart, in a message of its own", async () => {
+      const h = harness({
+        saved: [
+          item({
+            ownerKey: "new-chat",
+            threadId: null,
+            submitDraft: true,
+            phase: "processing",
+            environmentId: "env",
+          }),
+        ],
+      });
+      const enqueue = vi.fn(async () => {});
+      const sent = vi.fn();
+      h.messageOfSentDraft.mockResolvedValue({
+        ...holding(held, "thread-key", "typed", enqueue),
+        sent,
+      });
+      await h.outbox.recover();
+      expect(needsPhone(h.stored.get("voice-1")!)).toBe(true);
+      await h.outbox.poll();
+      expect(enqueue).toHaveBeenCalledOnce();
+      expect(sent).toHaveBeenCalledOnce();
+      expect(h.stored.get("voice-1")).toMatchObject({ submitDraft: false, heldMessage: held });
+
+      h.jobs.set("voice-1", h.done("hallo"));
+      await h.outbox.poll();
+      expect(h.heldMessages.release).toHaveBeenCalledExactlyOnceWith(
+        held,
+        "[Voice message]\n\ntyped\n\nhallo",
+      );
+      expect(h.submitDraft).not.toHaveBeenCalled();
     });
 
     it("asks the screen to open the chat, with the words heard so far", async () => {
@@ -397,7 +472,10 @@ describe("VoiceOutbox", () => {
     it("sends the typed text or image when the recording held no speech", async () => {
       const h = await sendFromNewChat();
       const alone = { ...held, sendsAlone: true };
-      await h.outbox.holdThreadMessage("voice-1", alone, "thread-key", "", async () => {});
+      await h.outbox.holdThreadMessage(
+        "voice-1",
+        holding(alone, "thread-key", "", async () => {}),
+      );
       h.jobs.set("voice-1", h.done(""));
       await h.outbox.poll();
       expect(h.heldMessages.release).toHaveBeenCalledWith(alone, "");
@@ -418,7 +496,10 @@ describe("VoiceOutbox", () => {
     it("never removes an image with the failed recording it waited for", async () => {
       const h = await sendFromNewChat();
       const alone = { ...held, sendsAlone: true };
-      await h.outbox.holdThreadMessage("voice-1", alone, "thread-key", "", async () => {});
+      await h.outbox.holdThreadMessage(
+        "voice-1",
+        holding(alone, "thread-key", "", async () => {}),
+      );
       h.jobs.set("voice-1", { ...h.done(""), status: "failed", lastError: "broken" });
       await h.outbox.poll();
       await h.outbox.dismiss("voice-1");
@@ -431,9 +512,9 @@ describe("VoiceOutbox", () => {
       h.jobs.set("voice-1", h.done("hallo"));
       await h.outbox.poll();
       const enqueue = vi.fn(async () => {});
-      expect(await h.outbox.holdThreadMessage("voice-1", held, "thread-key", "", enqueue)).toBe(
-        false,
-      );
+      expect(
+        await h.outbox.holdThreadMessage("voice-1", holding(held, "thread-key", "", enqueue)),
+      ).toBe(false);
       expect(enqueue).not.toHaveBeenCalled();
     });
 
@@ -443,7 +524,7 @@ describe("VoiceOutbox", () => {
         throw new Error("disk full");
       };
       await expect(
-        h.outbox.holdThreadMessage("voice-1", held, "thread-key", "", failing),
+        h.outbox.holdThreadMessage("voice-1", holding(held, "thread-key", "", failing)),
       ).rejects.toThrow("disk full");
       expect(h.stored.get("voice-1")).toMatchObject({ ownerKey: "new-chat", submitDraft: true });
     });
@@ -537,7 +618,10 @@ describe("VoiceOutbox", () => {
       await dictate(h, "file:///cache/b.aac");
       expect(h.outbox.pendingDraftItemIds("owner")).toEqual(["voice-1", "voice-2"]);
       await expect(
-        h.outbox.holdThreadMessage("voice-2", held, "owner", "typed", async () => {}, ["voice-1"]),
+        h.outbox.holdThreadMessage(
+          "voice-2",
+          holding(held, "owner", "typed", async () => {}, ["voice-1"]),
+        ),
       ).resolves.toBe(true);
       expect(h.outbox.pendingDraftItemIds("owner")).toEqual([]);
       expect(h.stored.get("voice-1")?.joinedTo).toBe("voice-2");
@@ -566,10 +650,10 @@ describe("VoiceOutbox", () => {
       await dictate(h, "file:///cache/a.aac");
       await dictate(h, "file:///cache/b.aac");
       await dictate(h, "file:///cache/c.aac");
-      await h.outbox.holdThreadMessage("voice-3", held, "owner", "", async () => {}, [
-        "voice-1",
-        "voice-2",
-      ]);
+      await h.outbox.holdThreadMessage(
+        "voice-3",
+        holding(held, "owner", "", async () => {}, ["voice-1", "voice-2"]),
+      );
       h.jobs.set("voice-1", h.done("eins"));
       h.jobs.set("voice-2", h.done(""));
       await h.outbox.poll();
@@ -589,7 +673,10 @@ describe("VoiceOutbox", () => {
       h.jobs.set("voice-1", h.done("erstens"));
       await h.outbox.poll();
       await expect(
-        h.outbox.holdThreadMessage("voice-2", held, "owner", "", async () => {}, ["voice-1"]),
+        h.outbox.holdThreadMessage(
+          "voice-2",
+          holding(held, "owner", "", async () => {}, ["voice-1"]),
+        ),
       ).resolves.toBe(false);
       expect(h.stored.get("voice-2")?.heldMessage).toBeUndefined();
     });
@@ -598,7 +685,10 @@ describe("VoiceOutbox", () => {
       const h = harness();
       await dictate(h, "file:///cache/a.aac");
       await dictate(h, "file:///cache/b.aac");
-      await h.outbox.holdThreadMessage("voice-2", held, "owner", "", async () => {}, ["voice-1"]);
+      await h.outbox.holdThreadMessage(
+        "voice-2",
+        holding(held, "owner", "", async () => {}, ["voice-1"]),
+      );
       h.jobs.set("voice-1", { ...h.done(null as never), status: "failed", lastError: "boom" });
       h.jobs.set("voice-2", h.done("zweitens"));
       await h.outbox.poll();
@@ -616,9 +706,10 @@ describe("VoiceOutbox", () => {
       await dictate(h, "file:///cache/a.aac");
       await dictate(h, "file:///cache/b.aac");
       const typed = `Erst ${voiceMarker("voice-1")}, dann ${voiceMarker("voice-2", "zwei")} fertig`;
-      await h.outbox.holdThreadMessage("voice-2", held, "owner", typed, async () => {}, [
-        "voice-1",
-      ]);
+      await h.outbox.holdThreadMessage(
+        "voice-2",
+        holding(held, "owner", typed, async () => {}, ["voice-1"]),
+      );
       h.jobs.set("voice-1", h.done("erstens"));
       h.jobs.set("voice-2", h.done("zweitens"));
       await h.outbox.poll();
@@ -634,9 +725,10 @@ describe("VoiceOutbox", () => {
       await dictate(h, "file:///cache/b.aac");
       const typed = `Erst ${voiceMarker("voice-1")}, dann ${voiceMarker("voice-2")}`;
       const onlyVoice = { ...held, sendsAlone: false };
-      await h.outbox.holdThreadMessage("voice-2", onlyVoice, "owner", typed, async () => {}, [
-        "voice-1",
-      ]);
+      await h.outbox.holdThreadMessage(
+        "voice-2",
+        holding(onlyVoice, "owner", typed, async () => {}, ["voice-1"]),
+      );
       h.jobs.set("voice-1", h.done("erstens"));
       await h.outbox.poll();
       expect(h.stored.has("voice-1")).toBe(false);
@@ -650,7 +742,10 @@ describe("VoiceOutbox", () => {
       const h = harness();
       await dictate(h, "file:///cache/a.aac");
       await dictate(h, "file:///cache/b.aac");
-      await h.outbox.holdThreadMessage("voice-2", held, "owner", "", async () => {}, ["voice-1"]);
+      await h.outbox.holdThreadMessage(
+        "voice-2",
+        holding(held, "owner", "", async () => {}, ["voice-1"]),
+      );
       h.jobs.set("voice-1", { ...h.done(null as never), status: "failed", lastError: "boom" });
       h.jobs.set("voice-2", h.done("zweitens"));
       await h.outbox.poll();
@@ -684,15 +779,28 @@ describe("VoiceOutbox", () => {
       expect(h.stored.size).toBe(0);
     });
 
-    it("a recording sent while an earlier dictation is on its way waits for the composer", async () => {
+    it("a draft sent without its composer goes with its last dictation", async () => {
+      const h = harness();
+      await dictate(h, "file:///cache/a.aac");
+      await dictate(h, "file:///cache/b.aac");
+      await h.outbox.sendDraft("owner");
+      expect(h.stored.get("voice-1")).toMatchObject({ submitDraft: false });
+      expect(h.stored.get("voice-2")).toMatchObject({ submitDraft: true });
+      expect(h.messageOfSentDraft).toHaveBeenLastCalledWith(
+        expect.objectContaining({ id: "voice-2" }),
+        false,
+      );
+    });
+
+    it("a recording sent while an earlier dictation is on its way goes out with it", async () => {
       const h = harness();
       await dictate(h, "file:///cache/a.aac");
       h.handoff.recordingStarted("file:///cache/b.aac");
       h.handoff.recordingFinished("file:///cache/b.aac", "send");
       await h.outbox.poll();
-      expect(h.stored.get("voice-2")).toMatchObject({ mode: "draft", submitDraft: false });
+      expect(h.stored.get("voice-2")).toMatchObject({ mode: "draft", submitDraft: true });
       expect(h.readDraftText()).toBe("typed");
-      expect(h.requestDraftSend).toHaveBeenCalledExactlyOnceWith("owner");
+      expect(h.submitDraft).toHaveBeenCalledExactlyOnceWith("owner");
       expect(h.outbox.pendingDraftItemIds("owner")).toEqual(["voice-1", "voice-2"]);
     });
   });
@@ -710,7 +818,10 @@ describe("VoiceOutbox", () => {
       const h = harness();
       await h.finish("draft");
       expect(h.outbox.pendingDraftItemIds("owner")).toEqual(["voice-1"]);
-      await h.outbox.holdThreadMessage("voice-1", held, "owner", "typed", async () => {});
+      await h.outbox.holdThreadMessage(
+        "voice-1",
+        holding(held, "owner", "typed", async () => {}),
+      );
       expect(h.outbox.pendingDraftItemIds("owner")).toEqual([]);
       h.jobs.set("voice-1", h.done("hallo"));
       await h.outbox.poll();

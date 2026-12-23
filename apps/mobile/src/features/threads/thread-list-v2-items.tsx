@@ -102,7 +102,7 @@ import {
   type ThreadListV2Status,
 } from "./threadListV2";
 import { QueuedMessageIcon } from "./queued-message-icon";
-import { VoiceMessageStatus } from "../voice-input/VoiceMessageStatus";
+import { DraftVoiceStatus, VoiceMessageStatus } from "../voice-input/VoiceMessageStatus";
 import { useThreadVoiceStatus } from "../voice-input/voiceOutboxRuntime";
 import type { ThreadVoiceStatus } from "../voice-input/voiceThreadMessages";
 import { scopedThreadKey } from "../../lib/scopedEntities";
@@ -910,7 +910,9 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
             </Text>
           )}
         </View>
-      ) : null}
+      ) : (
+        <DraftVoiceStatus draftKey={pendingTask.draftKey} inset={titleTextInset} />
+      )}
       {branch || props.environmentLabel ? (
         <View className="mt-1 flex-row items-center gap-1" style={{ paddingLeft: titleTextInset }}>
           {props.environmentLabel && props.environmentMachine ? (

@@ -46,6 +46,13 @@ export function newChatVoiceItem(
   );
 }
 
+/** The recording a draft's row in the chat list reports on: its latest, until the words are in. */
+export const draftVoiceItem = (items: ReadonlyArray<VoiceOutboxItem>, draftKey: string) =>
+  items.findLast(
+    (item) =>
+      item.ownerKey === draftKey && item.phase !== "recording" && item.joinedTo === undefined,
+  ) ?? null;
+
 /** What a chat started from a recording shows until the transcript replaces it. */
 export const voiceThreadStartOf = (item: Pick<VoiceOutboxItem, "id" | "previewText">) => ({
   id: item.id,
@@ -206,7 +213,10 @@ export function threadVoiceStatus(
   items: ReadonlyArray<VoiceOutboxItem>,
   threadKey: string,
 ): ThreadVoiceStatus | null {
-  const sent = items.filter((item) => item.ownerKey === threadKey && isSentVoiceItem(item));
+  // One sent with attachments is still its draft's until the message holds it.
+  const sent = items.filter(
+    (item) => item.ownerKey === threadKey && (isSentVoiceItem(item) || item.submitDraft),
+  );
   if (sent.some((item) => item.phase === "uploading")) return "uploading";
   if (sent.some(isInFlight)) return "transcribing";
   return sent.some((item) => item.phase === "failed") ? "failed" : null;

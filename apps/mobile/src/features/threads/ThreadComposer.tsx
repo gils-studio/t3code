@@ -130,6 +130,7 @@ import { useVoiceDraftSend } from "../voice-input/useVoiceDraftSend";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import {
+  requestVoiceDraftSend,
   usePendingVoice,
   useVoiceDraftSubmit,
   useVoiceThreadStart,
@@ -645,6 +646,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     blocked: isSubmissionLocked || sendBlockedReason !== null,
     dictating: voiceInput.blocksSubmission,
     send: () => void handleSend(),
+    // After this composer stopped listening, so the draft goes out without it.
+    left: () => queueMicrotask(() => requestVoiceDraftSend(composerDraftKey)),
   });
   useVoiceDraftSubmit(composerDraftKey, sendVoiceDraft);
   // A new chat answers this itself; here the attachments leave now and wait for their words.

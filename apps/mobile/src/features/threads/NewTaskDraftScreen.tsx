@@ -80,13 +80,14 @@ import {
 } from "../../lib/modelOptions";
 import {
   enqueueWithPendingVoice,
-  hasVoiceItem,
-  holdVoiceThreadMessage,
+  startChatWithVoice,
   useVoiceOutboxItems,
   type VoiceThreadStart,
 } from "../voice-input/voiceOutboxRuntime";
 import { isInFlight } from "../voice-input/voiceOutbox";
+import { useVoiceNewChat } from "../voice-input/voiceSentDraft";
 import { newChatVoiceItem, voiceThreadStartOf } from "../voice-input/voiceThreadMessages";
+import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import { NewChatVoiceMessage } from "../voice-input/NewChatVoiceMessage";
 import {
   useRemoteConnections,
@@ -631,6 +632,34 @@ export function NewTaskDraftScreen(props: {
     locked: isComposerInteractionLocked,
   });
 
+  const openStartedChat = (message: QueuedThreadMessage) => {
+    promptInputRef.current?.blur();
+    navigation.dispatch(
+      CommonActions.setParams(
+        submittedThreadParams(String(message.environmentId), String(message.threadId)),
+      ),
+    );
+  };
+  useVoiceNewChat(flow.draftKey, {
+    start: () => {
+      if (cloneBlocksStart || !isIncomingShareReady || isImportingShare) return null;
+      // Queued like a start without a connection, which picks its checkout when it leaves.
+      const message = flow.buildPendingTaskMessage(creationMetadata, {
+        voice: voiceThreadStartOf({ id: "" }),
+      });
+      if (!message?.modelSelection || !message.creation) return null;
+      const modelUnavailable =
+        environmentConnected &&
+        isModelSelectionUnavailable(
+          selectedEnvironmentServerConfig,
+          message.modelSelection,
+          message.creation.projectId,
+        );
+      return modelUnavailable ? null : message;
+    },
+    opened: openStartedChat,
+  });
+
   // One recheck per send: the send that follows a move goes out from the new machine.
   const rebalancedToRef = useRef<EnvironmentId | null>(null);
   const rebalancingRef = useRef(false);
@@ -773,14 +802,7 @@ export function NewTaskDraftScreen(props: {
     const queued = await settlePromise(async () => {
       // A draft of only a failed dictation's marker has nothing to start a chat with.
       if (!voice) return enqueueWithPendingVoice(draftKey, message);
-      if (await holdVoiceThreadMessage(voice.id, draftKey, draft.text.trim(), message)) return true;
-      // A recording still in the outbox failed or heard nothing: it keeps its own way out.
-      if (hasVoiceItem(voice.id)) return false;
-      // Its words beat the hold into the draft, whose own send this busy screen ignored.
-      const { awaitingVoiceId: _, ...plain } = message;
-      const text = getComposerDraftSnapshot(draftKey).text.trim();
-      if (!text && plain.attachments.length === 0) return false;
-      return enqueueWithPendingVoice(draftKey, { ...plain, text });
+      return startChatWithVoice(voice.id, draftKey, message);
     });
     flow.setSubmitting(false);
     if (AsyncResult.isFailure(queued)) {
@@ -792,12 +814,7 @@ export function NewTaskDraftScreen(props: {
       return null;
     }
     if (!queued.value) return null;
-    promptInputRef.current?.blur();
-    navigation.dispatch(
-      CommonActions.setParams(
-        submittedThreadParams(String(message.environmentId), String(message.threadId)),
-      ),
-    );
+    openStartedChat(message);
     // The composer has moved to the submitted thread; a pick still converting
     // would otherwise resurrect this draft.
     abortComposerDraftOperations(draftKey);

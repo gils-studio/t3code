@@ -6,6 +6,7 @@ import { voiceMessagePrefix } from "@t3tools/client-runtime/user-message";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 
+import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import { composeVoiceText, fillVoiceMarker, removeVoiceMarkers, voiceMarker } from "./voiceMarkers";
 
 export const VOICE_SERVER_RECORDING_LIMIT_SECONDS = 30 * 60;
@@ -144,6 +145,21 @@ export type VoiceHeldMessage = {
   readonly steers?: boolean;
 };
 
+/** How a new chat starts, as its screen showed it: the message without its words and ids. */
+export type VoiceNewChat = Pick<
+  QueuedThreadMessage,
+  "environmentId" | "modelSelection" | "runtimeMode" | "interactionMode" | "creation"
+>;
+
+/** A message that takes a recording along, see holdThreadMessage. */
+export type VoiceMessageHold = {
+  readonly held: VoiceHeldMessage;
+  readonly ownerKey: string;
+  readonly prefixText: string;
+  readonly enqueueMessage: () => Promise<void>;
+  readonly earlierIds?: ReadonlyArray<string>;
+};
+
 /** Where the service sends a recording it was handed. */
 export type VoiceSendTarget = {
   readonly threadId: string;
@@ -156,8 +172,13 @@ export type VoiceOutboxItem = {
   readonly ownerKey: string;
   readonly threadId: string | null;
   readonly mode: VoiceRecordingDisposition;
-  /** Without a thread the service cannot send, so an open composer sends the finished draft. */
+  /**
+   * Sent, but the service cannot send it (a new chat, a draft with attachments): the composer
+   * sends the draft, or the outbox does once that composer is gone, see sendDraftItself.
+   */
   readonly submitDraft: boolean;
+  /** Kept from the new-chat screen, which may be gone when the recording has to start its chat. */
+  readonly newChat?: VoiceNewChat;
   /** The service steers the running agent with it instead of queueing it. */
   readonly steers?: boolean;
   readonly heldMessage?: VoiceHeldMessage;
@@ -243,10 +264,17 @@ export type VoiceOutboxDependencies = {
    * none; empty words only take the marker out. Resolves once the text is durably in the draft.
    */
   readonly placeDraft: (ownerKey: string, id: string, text: string) => Promise<void>;
-  /** Without a composer listening the text simply stays in the draft. */
+  /** Sends a draft with all it holds: from its composer, or by itself once that is closed. */
   readonly submitDraft: (ownerKey: string) => void;
-  /** Sends the draft from its composer, now or as soon as that opens. */
-  readonly requestDraftSend: (ownerKey: string) => void;
+  /**
+   * The message of a draft that was sent but that no composer has put into one: its screen was
+   * left, the app restarted, or the words were there first (`wordsIn`). Null leaves the send to
+   * the composer. `sent` runs once the message holds the recording.
+   */
+  readonly messageOfSentDraft: (
+    item: VoiceOutboxItem,
+    wordsIn: boolean,
+  ) => Promise<(VoiceMessageHold & { readonly sent: () => void }) | null>;
   /** An open new-chat screen answers by moving to a thread, see holdThreadMessage. */
   readonly startThread: (ownerKey: string, id: string, previewText: string) => void;
   readonly heldMessages: {
@@ -302,6 +330,8 @@ export type VoiceHandoffTarget = {
   readonly placeMarker?: (marker: string) => void;
   /** Asked when a recording is sent, since the agent may have started or finished meanwhile. */
   readonly steersActiveTurn?: () => boolean;
+  /** How the new chat this draft belongs to would start now; null while it cannot. */
+  readonly newChat?: () => VoiceNewChat | null;
 };
 
 const withTranscript = (prefixText: string, transcript: string) =>
@@ -325,6 +355,10 @@ export const isPendingDraftItem = (item: VoiceOutboxItem, ownerKey: string) =>
   !item.heldMessage &&
   item.joinedTo === undefined &&
   isInFlight(item);
+
+/** Sent with its draft, and no message holds it yet. */
+export const isSentDraftItem = (item: VoiceOutboxItem) =>
+  item.submitDraft && isPendingDraftItem(item, item.ownerKey);
 
 export const isInFlight = (item: VoiceOutboxItem) =>
   item.phase === "uploading" || item.phase === "processing";
@@ -360,6 +394,7 @@ export const needsPhone = (item: VoiceOutboxItem, items: ReadonlyArray<VoiceOutb
   isInFlight(item) &&
   !(waitsForEarlier(item) && failedEarlierOf(item, items).length > 0) &&
   (item.heldMessage !== undefined ||
+    isSentDraftItem(item) ||
     (item.mode === "send" && (item.phase === "uploading" || isRelayed(item))));
 
 /**
@@ -386,6 +421,8 @@ export class VoiceOutbox {
   >();
   /** Per recording: what its host last reported, and since when; a change is a sign of life. */
   private readonly lastChange = new Map<string, { key: string; at: number }>();
+  /** Recordings whose host has not answered yet: a slow one must not hold up the others. */
+  private readonly asking = new Set<string>();
   /** Recordings whose transcription failed once on their host and waits for its retry there. */
   private readonly transcriptionRetrying = new Set<string>();
   /** When the hosts a moved recording left were last told to drop it. */
@@ -447,6 +484,7 @@ export class VoiceOutbox {
     let id: string | null = null;
     const begin = (uri: string): VoiceOutboxItem => {
       const speaker = this.dependencies.speaker();
+      const newChat = target.newChat?.();
       const item: VoiceOutboxItem = {
         id: this.dependencies.newId(),
         ownerKey: target.ownerKey,
@@ -467,6 +505,7 @@ export class VoiceOutbox {
         target.threadEnvironmentId !== target.environmentId
           ? { threadEnvironmentId: target.threadEnvironmentId }
           : {}),
+        ...(newChat ? { newChat } : {}),
       };
       id = item.id;
       this.show(item);
@@ -498,10 +537,11 @@ export class VoiceOutbox {
             : disposition;
         // Markers of recordings that failed stay behind in the draft: the service sends plain text.
         const prefixText = mode === "send" ? removeVoiceMarkers(target.readDraftText()).trim() : "";
-        const submitDraft = disposition === "send" && mode === "draft" && !joinsEarlier;
+        const submitDraft = disposition === "send" && mode === "draft";
         const recorded = (id === null ? undefined : this.items.get(id)) ?? begin(uri);
         const previewText = this.dependencies.live.getText();
         this.dependencies.live.stop();
+        const newChat = target.newChat?.();
         const finished: VoiceOutboxItem = {
           ...recorded,
           mode,
@@ -511,7 +551,8 @@ export class VoiceOutbox {
           phase: "uploading",
           recordedMs: Math.max(0, this.dependencies.now() - recorded.createdAt),
           ...(previewText ? { previewText } : {}),
-          ...(mode === "send" && target.steersActiveTurn?.() ? { steers: true } : {}),
+          ...(disposition === "send" && target.steersActiveTurn?.() ? { steers: true } : {}),
+          ...(newChat ? { newChat } : {}),
         };
         // In the same tick, because the composer unlocks right after it: words left in the draft
         // could be sent a second time, and a recording not yet pending would miss its message.
@@ -530,8 +571,9 @@ export class VoiceOutbox {
             this.show({ ...finished, phase: "failed", error: NOT_SAVED });
             return;
           }
-          if (submitDraft) this.dependencies.startThread(target.ownerKey, finished.id, previewText);
-          if (joinsEarlier) this.dependencies.requestDraftSend(target.ownerKey);
+          if (joinsEarlier) this.dependencies.submitDraft(target.ownerKey);
+          else if (submitDraft)
+            this.dependencies.startThread(target.ownerKey, finished.id, previewText);
         });
       },
       recordingDiscarded: () => {
@@ -555,39 +597,19 @@ export class VoiceOutbox {
    * and it cannot be left behind. The link is stored first: a crash in between leaves a
    * recording without a message, which ends up in the draft, never the reverse.
    */
-  holdThreadMessage(
-    id: string,
-    held: VoiceHeldMessage,
-    ownerKey: string,
-    prefixText: string,
-    enqueueMessage: () => Promise<void>,
-    earlierIds: ReadonlyArray<string> = [],
-  ): Promise<boolean> {
+  holdThreadMessage(id: string, message: VoiceMessageHold): Promise<boolean> {
+    return this.enqueue(() => this.hold(id, message));
+  }
+
+  /**
+   * Sends a draft whose recordings were finished before Send was pressed, as in a paused
+   * dictation: the last one still on its way carries the send, so it survives the composer.
+   */
+  sendDraft(ownerKey: string): Promise<void> {
     return this.enqueue(async () => {
-      const item = this.items.get(id);
-      if (!item || !isPendingDraftItem(item, item.ownerKey)) return false;
-      const earlier = earlierIds.map((earlierId) => this.items.get(earlierId));
-      // One whose words already reached the draft is missing from the message's text.
-      if (earlier.some((other) => !other || !isPendingDraftItem(other, other.ownerKey))) {
-        return false;
-      }
-      await this.holdWith(
-        item,
-        {
-          ...item,
-          ownerKey,
-          heldMessage: held,
-          submitDraft: false,
-          prefixText,
-          ...(earlierIds.length > 0 ? { earlierIds: [...earlierIds], earlierWords: {} } : {}),
-        },
-        enqueueMessage,
-      );
-      // The message holds the earlier ones through its recording, so these marks only move them
-      // out of the composer; a crash before them leaves nothing to lose.
-      for (const other of earlier) if (other) await this.persist({ ...other, joinedTo: id });
-      return true;
-    });
+      const last = this.snapshot.findLast((item) => isPendingDraftItem(item, ownerKey));
+      if (last && !last.submitDraft) await this.persist({ ...last, submitDraft: true });
+    }).then(() => this.poll());
   }
 
   /**
@@ -744,36 +766,97 @@ export class VoiceOutbox {
     });
   }
 
-  poll(): Promise<void> {
-    return this.enqueue(async () => {
-      for (const { id } of [...this.items.values()].filter(isInFlight)) {
-        // Read again: an earlier recording finishing in this round stores its words on its carrier.
-        const listed = this.items.get(id);
-        if (!listed || !isInFlight(listed) || awaitsStorage(listed)) continue;
-        // Its job is done; it only waits for the earlier recordings it carries. Looking again
-        // costs nothing and finishes one whose last earlier recording landed before a crash.
-        if (waitsForEarlier(listed)) {
-          await this.finishWhenComplete(listed.id);
-          continue;
-        }
-        const item = await this.settleAbandoned(listed);
-        if (!item) continue;
-        const client = this.dependencies.getClient(item.environmentId);
-        if (!client) {
-          this.setProgress(item.id, { stage: "unreachable" });
-        } else {
-          try {
-            await this.pollItem(client, item);
-            this.accessRenewals.delete(item.environmentId ?? "");
-          } catch (error) {
-            // Offline or a busy draft store: the next poll tries the same item again.
-            if (isVoiceAccessDenied(error)) await this.accessDenied(item);
-          }
-        }
-        const after = this.items.get(item.id);
-        if (after && isInFlight(after)) await this.moveIfStuck(after, client);
+  /**
+   * Hosts are asked beside the queue, each recording on its own: one that takes its ten seconds
+   * to answer would otherwise hold up every send, upload and status meanwhile.
+   */
+  async poll(): Promise<void> {
+    const ids = await this.enqueue(async () => {
+      for (const { id } of [...this.items.values()].filter(isSentDraftItem)) {
+        const item = this.items.get(id);
+        if (item && !awaitsStorage(item)) await this.sendWithoutComposer(item, false);
       }
+      return [...this.items.values()].filter(isInFlight).map((item) => item.id);
     });
+    await Promise.all(
+      ids.map(async (id) => {
+        if (this.asking.has(id)) return;
+        this.asking.add(id);
+        try {
+          await this.settleAbandoned(id);
+          await this.askHost(id);
+        } catch (error) {
+          // A store that would not write, say: the next round tries again.
+          console.warn("[voice] asking about a recording failed", error);
+        } finally {
+          this.asking.delete(id);
+        }
+      }),
+    );
+  }
+
+  private async askHost(id: string): Promise<void> {
+    const asked = await this.enqueue(async () => {
+      const item = this.items.get(id);
+      if (!item || !isInFlight(item) || awaitsStorage(item)) return null;
+      // Its job is done; it only waits for the earlier recordings it carries. Looking again
+      // costs nothing and finishes one whose last earlier recording landed before a crash.
+      if (waitsForEarlier(item)) {
+        await this.finishWhenComplete(id);
+        return null;
+      }
+      return this.releaseLegacySteer(item).catch(() => null);
+    });
+    if (!asked) return;
+    const client = this.dependencies.getClient(asked.environmentId);
+    const answer = client
+      ? await client.fetchJob(id).then(
+          (job) => ({ job }) as const,
+          (error: unknown) => ({ error }) as const,
+        )
+      : null;
+    await this.enqueue(async () => {
+      const item = this.items.get(id);
+      // Moved or handed to the service while its host answered: the next round asks again.
+      if (
+        !item ||
+        !isInFlight(item) ||
+        item.environmentId !== asked.environmentId ||
+        item.mode !== asked.mode
+      ) {
+        return;
+      }
+      if (!client || !answer) {
+        this.setProgress(id, { stage: "unreachable" });
+      } else {
+        try {
+          if ("error" in answer) await this.hostSilent(item, answer.error);
+          else await this.takeAnswer(client, item, answer.job);
+          this.accessRenewals.delete(item.environmentId ?? "");
+        } catch (error) {
+          // Offline or a busy draft store: the next poll tries the same item again.
+          if (isVoiceAccessDenied(error)) await this.accessDenied(item);
+        }
+      }
+      const after = this.items.get(id);
+      if (after && isInFlight(after)) await this.moveIfStuck(after, client);
+    });
+  }
+
+  /** See messageOfSentDraft. The recording as it is stored now: held by its message, or as before. */
+  private async sendWithoutComposer(
+    item: VoiceOutboxItem,
+    wordsIn: boolean,
+  ): Promise<VoiceOutboxItem> {
+    if (!isSentDraftItem(item)) return item;
+    try {
+      const message = await this.dependencies.messageOfSentDraft(item, wordsIn);
+      if (message && (await this.hold(item.id, message))) message.sent();
+    } catch (error) {
+      // The words still reach the draft, so nothing is lost.
+      console.warn("[voice] sending a draft without its composer failed", error);
+    }
+    return this.items.get(item.id) ?? item;
   }
 
   /**
@@ -807,6 +890,36 @@ export class VoiceOutbox {
       .finally(() => {
         state.running = false;
       });
+  }
+
+  private async hold(id: string, message: VoiceMessageHold): Promise<boolean> {
+    const item = this.items.get(id);
+    if (!item || !isPendingDraftItem(item, item.ownerKey)) return false;
+    const earlierIds = message.earlierIds ?? [];
+    const earlier = earlierIds.map((earlierId) => this.items.get(earlierId));
+    // One whose words already reached the draft is missing from the message's text.
+    if (earlier.some((other) => !other || !isPendingDraftItem(other, other.ownerKey))) {
+      return false;
+    }
+    const { newChat: _, ...rest } = item;
+    await this.holdWith(
+      item,
+      {
+        ...rest,
+        ownerKey: message.ownerKey,
+        heldMessage: message.held,
+        submitDraft: false,
+        prefixText: message.prefixText,
+        ...(earlierIds.length > 0 ? { earlierIds: [...earlierIds], earlierWords: {} } : {}),
+      },
+      message.enqueueMessage,
+    );
+    // The message holds the earlier ones through its recording, so these marks only move them
+    // out of the composer; a crash before them leaves nothing to lose.
+    for (const other of earlier) {
+      if (other) await this.persist({ ...other, joinedTo: id, submitDraft: false });
+    }
+    return true;
   }
 
   /** The link is stored before the message exists; a message that cannot be stored undoes it. */
@@ -857,27 +970,29 @@ export class VoiceOutbox {
     return released;
   }
 
-  private async pollItem(client: VoiceServerClient, stored: VoiceOutboxItem): Promise<void> {
-    const item = await this.releaseLegacySteer(stored);
-    let job: VoiceJob | null;
-    try {
-      const answer = await client.fetchJob(item.id);
-      this.setProgress(
-        item.id,
-        answer?.status === "sending" && (answer.attempts ?? 0) > 0
-          ? { stage: "delivery-retry", retryInSeconds: answer.retryInSeconds ?? 0 }
-          : (answer?.progress ?? null),
-      );
-      job = answer?.status === "receiving" ? null : answer;
-      if (job?.status === "queued" && (job.attempts ?? 0) > 0) {
-        this.transcriptionRetrying.add(item.id);
-      } else this.transcriptionRetrying.delete(item.id);
-    } catch (error) {
-      // A host without the voice service answers with its web page, which never parses.
-      if (await this.failStalledUpload(item)) return;
-      this.setProgress(item.id, { stage: "unreachable" });
-      throw error;
-    }
+  private async hostSilent(item: VoiceOutboxItem, error: unknown): Promise<void> {
+    // A host without the voice service answers with its web page, which never parses.
+    if (await this.failStalledUpload(item)) return;
+    this.setProgress(item.id, { stage: "unreachable" });
+    throw error;
+  }
+
+  private async takeAnswer(
+    client: VoiceServerClient,
+    stored: VoiceOutboxItem,
+    answer: VoiceJob | VoiceUploadReport | null,
+  ): Promise<void> {
+    let item = stored;
+    this.setProgress(
+      item.id,
+      answer?.status === "sending" && (answer.attempts ?? 0) > 0
+        ? { stage: "delivery-retry", retryInSeconds: answer.retryInSeconds ?? 0 }
+        : (answer?.progress ?? null),
+    );
+    const job = answer?.status === "receiving" ? null : answer;
+    if (job?.status === "queued" && (job.attempts ?? 0) > 0) {
+      this.transcriptionRetrying.add(item.id);
+    } else this.transcriptionRetrying.delete(item.id);
     // Bytes arriving prove the upload alive, however long a slow network takes for it.
     if (!job && this.progress.get(item.id)?.stage === "uploading" && item.phase === "uploading") {
       const now = this.dependencies.now();
@@ -950,6 +1065,7 @@ export class VoiceOutbox {
     }
 
     const transcript = job.transcript?.trim() ?? "";
+    if (transcript) item = await this.sendWithoutComposer(item, true);
     const carrier = this.carrierOf(item);
     if (carrier) {
       await this.joinCarrier(carrier, item, transcript);
@@ -1190,8 +1306,13 @@ export class VoiceOutbox {
     const tried = new Set([...(item.triedEnvironmentIds ?? []), from]);
     const next = this.dependencies.availableEnvironments().find((id) => !tried.has(id));
     if (next === undefined) return false;
-    // A host that answers is told first; one already sending keeps the recording.
-    if (client && item.phase === "processing") {
+    // A host that answers is told first; one already sending keeps the recording. A silent one is
+    // told by settleAbandoned, beside the queue.
+    if (
+      client &&
+      item.phase === "processing" &&
+      this.progress.get(item.id)?.stage !== "unreachable"
+    ) {
       if ((await client.claim(item.id).catch(() => null)) === "too-late") return true;
     }
     const moved: VoiceOutboxItem = {
@@ -1267,39 +1388,46 @@ export class VoiceOutbox {
    * Tells the hosts a recording left to keep it to themselves. One that sent it anyway already
    * delivered the message, so the moved copy goes away instead of sending it twice.
    */
-  private async settleAbandoned(item: VoiceOutboxItem): Promise<VoiceOutboxItem | null> {
-    const abandoned = item.abandonedEnvironmentIds ?? [];
-    if (abandoned.length === 0) return item;
+  private async settleAbandoned(id: string): Promise<void> {
+    const abandoned = this.items.get(id)?.abandonedEnvironmentIds ?? [];
     const now = this.dependencies.now();
-    if (now - (this.abandonedClaimedAt.get(item.id) ?? 0) < ABANDONED_CLAIM_INTERVAL_MS) {
-      return item;
+    if (
+      abandoned.length === 0 ||
+      now - (this.abandonedClaimedAt.get(id) ?? 0) < ABANDONED_CLAIM_INTERVAL_MS
+    ) {
+      return;
     }
-    this.abandonedClaimedAt.set(item.id, now);
-    const left: Array<string> = [];
+    this.abandonedClaimedAt.set(id, now);
+    const settled = new Set<string>();
+    let sentThere = false;
     for (const environmentId of abandoned) {
       const client = this.dependencies.getClient(environmentId);
-      const answer = client ? await client.claim(item.id).catch(() => null) : null;
-      if (answer === "claimed") {
-        await client?.acknowledge(item.id).catch(() => {});
-        continue;
-      }
-      if (answer === "too-late") {
-        await client?.acknowledge(item.id).catch(() => {});
-        if (item.mode !== "send") continue;
+      const answer = client ? await client.claim(id).catch(() => null) : null;
+      if (answer !== "claimed" && answer !== "too-late") continue;
+      await client?.acknowledge(id).catch(() => {});
+      settled.add(environmentId);
+      if (answer === "too-late") sentThere = true;
+    }
+    if (settled.size === 0) return;
+    await this.enqueue(async () => {
+      const item = this.items.get(id);
+      if (!item) return;
+      if (sentThere && item.mode === "send") {
         await this.dependencies
           .getClient(item.environmentId)
-          ?.acknowledge(item.id)
+          ?.acknowledge(id)
           .catch(() => {});
         this.reportDone(item);
-        await this.forget(item.id);
-        return null;
+        await this.forget(id);
+        return;
       }
-      left.push(environmentId);
-    }
-    if (left.length === abandoned.length) return item;
-    const settled = { ...item, abandonedEnvironmentIds: left };
-    await this.persist(settled);
-    return settled;
+      await this.persist({
+        ...item,
+        abandonedEnvironmentIds: (item.abandonedEnvironmentIds ?? []).filter(
+          (environmentId) => !settled.has(environmentId),
+        ),
+      });
+    });
   }
 
   /** Gives the user Retry and Dismiss instead of an upload that never ends; the audio stays. */
@@ -1387,11 +1515,13 @@ export class VoiceOutbox {
     if (this.pollTimer !== null || !this.shouldPoll()) return;
     this.pollTimer = setTimeout(() => {
       this.pollTimer = null;
-      void this.poll().finally(() => this.schedulePoll());
+      // Not after it: a host slow to answer must not keep the others from being asked again.
+      void this.poll();
+      this.schedulePoll();
     }, POLL_INTERVAL_MS);
   }
 
-  /** In the background only sent messages that still need this phone; a dictation waits for its return. */
+  /** In the background only sent recordings that still need this phone; a dictation waits for its return. */
   private shouldPoll(): boolean {
     const items = [...this.items.values()];
     if (this.foreground) return items.some(isInFlight);
