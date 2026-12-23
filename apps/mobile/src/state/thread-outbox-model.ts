@@ -255,7 +255,9 @@ export function isQueuedThreadCreationSendable(message: QueuedThreadMessage): bo
   return (
     message.creation.workspaceMode !== "worktree" ||
     Boolean(message.creation.branch) ||
-    message.creation.startsFromRepositoryDefaults === true
+    message.creation.startsFromRepositoryDefaults === true ||
+    // Nobody chose a base yet: resolveQueuedWorktreeBase picks it when the task leaves.
+    (message.creation.branch === null && !message.creation.pullRequestReference)
   );
 }
 
