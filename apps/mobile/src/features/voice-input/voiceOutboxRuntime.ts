@@ -244,6 +244,7 @@ export const voiceOutbox = new VoiceOutbox({
   },
   placeDraft: placeDraftText,
   submitDraft: (ownerKey) => void submitDraftOf(ownerKey),
+  requestDraftSend: requestVoiceDraftSend,
   startThread: (ownerKey, id, previewText) => {
     const start = voiceThreadStartOf({ id, previewText });
     for (const listener of threadStartListeners) listener(ownerKey, start);

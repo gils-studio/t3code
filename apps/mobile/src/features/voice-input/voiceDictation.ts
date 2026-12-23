@@ -71,6 +71,8 @@ export class VoiceDictation {
     readonly drop: () => void;
     readonly timer: ReturnType<typeof setTimeout>;
   } | null = null;
+  /** A send asked for while the last piece was still stopping. */
+  private sendWhenIdle: (() => void) | null = null;
 
   constructor(host: VoiceDictationHost) {
     this.host = host;
@@ -128,15 +130,15 @@ export class VoiceDictation {
 
   /** Sends what was dictated: a running piece goes along, a paused dictation sends its draft. */
   send(): void {
-    const dictation = this.current;
+    const sendDraft = this.current?.plan.sendDraft;
     const { controller } = this.host;
-    if (controller.currentState.phase === "recording") {
-      void controller.stop("send");
-      this.end();
-      return;
-    }
+    const phase = controller.currentState.phase;
+    if (phase === "recording") void controller.stop("send");
     this.end();
-    dictation?.plan.sendDraft?.();
+    if (phase === "recording" || !sendDraft) return;
+    // The composer drops a send while the voice input is busy.
+    if (phase === "transcribing" || phase === "post-processing") this.sendWhenIdle = sendDraft;
+    else sendDraft();
   }
 
   /**
@@ -151,6 +153,7 @@ export class VoiceDictation {
       (dictation?.pieces ?? 0) - (controller.currentState.phase === "recording" ? 1 : 0);
     // Detached first, so the cancelled piece's time and count stay out of what an undo restores.
     this.current = null;
+    this.sendWhenIdle = null;
     controller.cancel();
     if (!dictation || !target || keptPieces <= 0) {
       dictation?.plan.ended?.();
@@ -196,6 +199,7 @@ export class VoiceDictation {
 
   /** Ends the dictation without touching its words. */
   end(): void {
+    this.sendWhenIdle = null;
     if (this.detach()) this.host.publish();
   }
 
@@ -211,6 +215,12 @@ export class VoiceDictation {
 
   /** Runs after the session published a new phase. */
   settled(phase: VoiceInputPhase): void {
+    if (phase === "idle" || phase === "error") {
+      const send = this.sendWhenIdle;
+      this.sendWhenIdle = null;
+      // After an error the last piece is missing, so the draft waits for the user.
+      if (phase === "idle") send?.();
+    }
     if (phase !== "idle" || !this.current?.resumeWhenIdle) return;
     this.current.resumeWhenIdle = false;
     void this.resume();
