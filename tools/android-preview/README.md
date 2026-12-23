@@ -6,7 +6,7 @@ Builds the preview app (`com.t3tools.t3code.preview`) that runs on our phones, f
 # on the PC
 SHA=$(git ls-remote https://github.com/gils-studio/t3code.git main | cut -f1)   # raw.githubusercontent caches branch URLs for minutes
 # a fresh temp file: a fixed /tmp name can belong to another user and stop curl (exit 23)
-fleet job start pc --name t3-apk --secret GH_TOKEN -- "f=\$(mktemp) && curl -fsSL https://raw.githubusercontent.com/gils-studio/t3code/$SHA/tools/android-preview/build.sh -o \$f && bash \$f $SHA"
+fleet job start pc --name t3-apk --secret GH_TOKEN -- "f=\$(mktemp) && curl -fsSL --retry 6 https://raw.githubusercontent.com/gils-studio/t3code/$SHA/tools/android-preview/build.sh -o \$f && bash \$f $SHA"
 fleet job wait t3-apk --until 'APK /' --timeout 1h   # about 25 minutes; prints APK <path>
 fleet pull pc t3code-apk-out t3-preview-<sha>.apk --to ~/.claude/outbox/t3code
 fleet phone install s23-gerrit ~/.claude/outbox/t3code/t3-preview-<sha>.apk

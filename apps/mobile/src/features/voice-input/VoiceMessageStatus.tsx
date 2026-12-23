@@ -302,7 +302,7 @@ export function DraftVoiceStatus(props: {
   if (!item) return null;
   return (
     <View className="mt-1" style={{ paddingLeft: props.inset }}>
-      <VoiceItemStatus compact item={item} />
+      <VoiceItemStatus compact fill item={item} />
     </View>
   );
 }

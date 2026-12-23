@@ -896,7 +896,9 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
       {!isDraft ? (
         <View className="mt-1" style={{ paddingLeft: titleTextInset }}>
           {pendingTask.message.awaitingVoiceId ? (
-            <VoiceMessageStatus voiceId={pendingTask.message.awaitingVoiceId} />
+            <View className="flex-row">
+              <VoiceMessageStatus fill voiceId={pendingTask.message.awaitingVoiceId} />
+            </View>
           ) : (
             <Text
               className={cn(
