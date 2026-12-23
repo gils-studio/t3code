@@ -22,6 +22,7 @@ import {
   voiceOutbox,
 } from "./voiceOutboxRuntime";
 import type { VoiceMarkerFill } from "./voiceMarkers";
+import { newChatOfDraft } from "./voiceSentDraft";
 
 /** Where a cursor ends up once a marker before or around it took its words. */
 function shiftedPosition(position: number, fill: VoiceMarkerFill): number {
@@ -166,6 +167,7 @@ export function useVoiceInputController(input: {
               // as it is, so it gets the words appended instead of a marker.
               ...(serverTarget.canSendText ? { placeMarker } : {}),
               steersActiveTurn: () => currentServerTarget()?.steersActiveTurn() ?? false,
+              newChat: () => newChatOfDraft(ownerKey),
             })
           : null;
       return {
@@ -175,7 +177,9 @@ export function useVoiceInputController(input: {
         ...(captured.href ? { href: captured.href } : {}),
         canSend: () => handoff !== null && currentServerTarget()?.canSendText === true,
         sendsWithoutComposer: () =>
-          handoff !== null && threadId !== null && serverTarget?.sendsThroughDraft() === false,
+          handoff !== null &&
+          ((threadId !== null && serverTarget?.sendsThroughDraft() === false) ||
+            newChatOfDraft(ownerKey) !== null),
       };
     };
     void session.start(nextPiece(), {

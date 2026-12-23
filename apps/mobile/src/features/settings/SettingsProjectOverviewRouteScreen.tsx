@@ -1,5 +1,6 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT, plural, part } from "gt-react-native";
+import { discardDraftVoice } from "../voice-input/discardDraftVoice";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -289,6 +290,7 @@ function ProjectOverviewContent(props: {
                   },
                 )) {
                   clearComposerDraft(draftKey);
+                  void discardDraftVoice(draftKey);
                 }
               })
               .catch((error) => {

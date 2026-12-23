@@ -10,12 +10,18 @@ import { connectionAtomRuntime } from "../../connection/runtime";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { environmentSession } from "../../state/session";
 
+import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 import { uuidv4 } from "../../lib/uuid";
 import { showVoiceDelivery, voiceUploadSupported } from "../../native/voiceUpload";
+import { abortComposerDraftOperations } from "../../state/composerDraftOperations";
 import {
+  clearComposerDraftContent,
+  composerContextImportsAtom,
   flushComposerDrafts,
   getComposerDraftSnapshot,
+  scheduleUnusedComposerAttachmentCleanup,
   setComposerDraftText,
+  setFreshSessionPending,
 } from "../../state/use-composer-drafts";
 import { VoiceLivePreview, type VoiceLiveClient } from "./voiceLivePreview";
 import { scopedThreadKey } from "../../lib/scopedEntities";
@@ -30,13 +36,17 @@ import {
 import { removeThreadOutboxMessage } from "../../state/thread-outbox-removal";
 import {
   isPendingDraftItem,
+  isSentDraftItem,
   VoiceOutbox,
   type VoiceHeldMessage,
+  type VoiceMessageHold,
+  type VoiceNewChat,
   type VoiceOutboxItem,
   type VoiceServerClient,
 } from "./voiceOutbox";
 import { voiceOutboxFileStore } from "./voiceOutboxStore";
 import { publishFailedVoiceMarkers } from "./voiceMarkerFailures";
+import { messageOfDraft, newChatOfDraft, newChatScreenOf } from "./voiceSentDraft";
 import {
   collectVoiceMarkers,
   fillVoiceMarker,
@@ -90,9 +100,91 @@ function submitDraftOf(ownerKey: string): boolean {
   return true;
 }
 
-/** Sends this draft from its composer, now or as soon as the composer opens. */
+/**
+ * Sends this draft, from its composer when one is open. Without one it goes out by itself; what
+ * only a person can get ready (see messageOfDraft) goes out once the composer opens.
+ */
 export function requestVoiceDraftSend(ownerKey: string): void {
-  if (!submitDraftOf(ownerKey)) pendingDraftSends.add(ownerKey);
+  if (submitDraftOf(ownerKey)) return;
+  pendingDraftSends.add(ownerKey);
+  void (
+    hasPendingVoice(ownerKey) ? voiceOutbox.sendDraft(ownerKey) : sendDraftWithoutComposer(ownerKey)
+  ).catch((error: unknown) => console.warn("[voice] sending a draft failed", error));
+}
+
+/** The draft as a message, read once nothing writes into it anymore; null leaves it as it is. */
+async function readDraftMessage(
+  ownerKey: string,
+  newChat: VoiceNewChat | null,
+  steers: boolean,
+): Promise<QueuedThreadMessage | null> {
+  await flushComposerDrafts();
+  if (appAtomRegistry.get(composerContextImportsAtom)[ownerKey]) return null;
+  return messageOfDraft({
+    draftKey: ownerKey,
+    draft: getComposerDraftSnapshot(ownerKey),
+    newChat,
+    dispatchMode: steerDispatchMode(steers),
+    metadata: makeTurnCommandMetadata(),
+  });
+}
+
+/** The message has everything of the draft now, as after a send from its composer. */
+function draftSent(ownerKey: string, message: QueuedThreadMessage): void {
+  abortComposerDraftOperations(ownerKey);
+  const isNewChat = message.creation !== undefined;
+  clearComposerDraftContent(ownerKey, {
+    clearModelSelection: isNewChat,
+    clearWorkspaceSelection: isNewChat,
+    deferAttachmentCleanup: true,
+  });
+  if (message.freshContext) setFreshSessionPending(ownerKey, false);
+  scheduleUnusedComposerAttachmentCleanup(message.attachments);
+  newChatScreenOf(ownerKey)?.opened(message);
+}
+
+async function sendDraftWithoutComposer(ownerKey: string): Promise<void> {
+  const message = await readDraftMessage(ownerKey, newChatOfDraft(ownerKey), false);
+  if (!message || canSendVoiceDraftNow(ownerKey)) return;
+  // Taken back first: a composer opening while the message is stored would send it again.
+  pendingDraftSends.delete(ownerKey);
+  try {
+    if (await enqueueDraftText(ownerKey, message)) draftSent(ownerKey, message);
+  } catch (error) {
+    pendingDraftSends.add(ownerKey);
+    throw error;
+  }
+}
+
+/** See VoiceOutboxDependencies. */
+async function messageOfSentDraft(item: VoiceOutboxItem, wordsIn: boolean) {
+  const { ownerKey } = item;
+  // An open composer sends its draft itself. Only a new chat may still be getting ready when the
+  // words are in: it then opens with them, instead of leaving them in the draft for later.
+  const leavesItToComposer = () =>
+    canSendVoiceDraftNow(ownerKey) && !(wordsIn && newChatScreenOf(ownerKey)?.start());
+  const discarded = isVoiceFillParked(item.id) || droppedFills.has(item.id);
+  if (discarded || leavesItToComposer()) return null;
+  const message = await readDraftMessage(
+    ownerKey,
+    newChatOfDraft(ownerKey) ?? item.newChat ?? null,
+    item.steers === true,
+  );
+  if (!message || leavesItToComposer()) return null;
+  // A composer opening while the message is stored would send the draft again.
+  pendingDraftSends.delete(ownerKey);
+  const text = getComposerDraftSnapshot(ownerKey).text.trim();
+  const earlierIds = pendingDraftIds(ownerKey).filter((id) => id !== item.id);
+  return {
+    ...voiceMessageHold(
+      item.id,
+      ownerKey,
+      text,
+      { ...message, awaitingVoiceId: item.id },
+      earlierIds,
+    ),
+    sent: () => draftSent(ownerKey, message),
+  };
 }
 
 /** A composer of this draft is open, so a send needs no screen change. */
@@ -136,6 +228,24 @@ export function dropVoiceFills(ids: Iterable<string>): void {
     void voiceOutbox.discard(id);
   }
   parkingChanged();
+}
+
+/** A draft thrown away takes the recordings along whose words were meant for it. */
+export function dropDraftVoice(ownerKey: string): void {
+  pendingDraftSends.delete(ownerKey);
+  dropVoiceFills(
+    voiceOutbox
+      .getSnapshot()
+      .filter(
+        (item) =>
+          item.ownerKey === ownerKey &&
+          item.mode === "draft" &&
+          item.phase !== "recording" &&
+          item.heldMessage === undefined &&
+          item.joinedTo === undefined,
+      )
+      .map((item) => item.id),
+  );
 }
 
 /** The language a dictation is transcribed in, which also decides how its words are spaced. */
@@ -243,8 +353,8 @@ export const voiceOutbox = new VoiceOutbox({
     if (id !== null) await lookUpVoiceAccess(EnvironmentId.make(id));
   },
   placeDraft: placeDraftText,
-  submitDraft: (ownerKey) => void submitDraftOf(ownerKey),
-  requestDraftSend: requestVoiceDraftSend,
+  submitDraft: requestVoiceDraftSend,
+  messageOfSentDraft,
   startThread: (ownerKey, id, previewText) => {
     const start = voiceThreadStartOf({ id, previewText });
     for (const listener of threadStartListeners) listener(ownerKey, start);
@@ -376,7 +486,16 @@ export function useVoiceDraftSubmit(ownerKey: string, onSubmit: () => void): voi
     if (pendingDraftSends.delete(ownerKey)) listener();
     return () => {
       listeners.delete(listener);
-      if (listeners.size === 0) draftSubmitListeners.delete(ownerKey);
+      if (listeners.size > 0) return;
+      draftSubmitListeners.delete(ownerKey);
+      // Left before it could send: the recording starts its message now, not a poll later.
+      if (
+        voiceOutbox
+          .getSnapshot()
+          .some((item) => item.ownerKey === ownerKey && isSentDraftItem(item))
+      ) {
+        void voiceOutbox.poll();
+      }
     };
   }, [ownerKey]);
 }
@@ -418,30 +537,69 @@ function heldVoiceText(source: string): string {
  * False when the transcript won the race: the draft then sends itself as usual. The typed text
  * may hold the recordings' markers; the message keeps their places and shows them until filled.
  */
-export function holdVoiceThreadMessage(
+function holdVoiceThreadMessage(
   voiceId: string,
   draftKey: string,
   typedText: string,
   message: QueuedThreadMessage,
   earlierIds: ReadonlyArray<string> = [],
 ): Promise<boolean> {
-  const source = withVoiceMarkers(typedText, [...earlierIds, voiceId], previewOf);
-  const held = {
-    environmentId: String(message.environmentId),
-    threadId: String(message.threadId),
-    messageId: String(message.messageId),
-    draftKey,
-    sendsAlone: removeVoiceMarkers(source).trim().length > 0 || message.attachments.length > 0,
-    steers: message.dispatchMode === "auto",
-  };
   return voiceOutbox.holdThreadMessage(
     voiceId,
-    held,
-    scopedThreadKey(message.environmentId, message.threadId),
-    source,
-    () => enqueueThreadOutboxMessage({ ...message, text: heldVoiceText(source) }),
-    earlierIds,
+    voiceMessageHold(voiceId, draftKey, typedText, message, earlierIds),
   );
+}
+
+function voiceMessageHold(
+  voiceId: string,
+  draftKey: string,
+  typedText: string,
+  message: QueuedThreadMessage,
+  earlierIds: ReadonlyArray<string>,
+): VoiceMessageHold {
+  const source = withVoiceMarkers(typedText, [...earlierIds, voiceId], previewOf);
+  return {
+    held: {
+      environmentId: String(message.environmentId),
+      threadId: String(message.threadId),
+      messageId: String(message.messageId),
+      draftKey,
+      sendsAlone: removeVoiceMarkers(source).trim().length > 0 || message.attachments.length > 0,
+      steers: message.dispatchMode === "auto",
+    },
+    ownerKey: scopedThreadKey(message.environmentId, message.threadId),
+    prefixText: source,
+    enqueueMessage: () => enqueueThreadOutboxMessage({ ...message, text: heldVoiceText(source) }),
+    earlierIds,
+  };
+}
+
+/**
+ * Starts a new chat with a recording sent from its draft, together with the draft's earlier
+ * dictations that are still on their way. False when nothing was sent: the recording failed or
+ * heard nothing and keeps its own way out, or its message went out already.
+ */
+export async function startChatWithVoice(
+  voiceId: string,
+  draftKey: string,
+  message: QueuedThreadMessage,
+): Promise<boolean> {
+  const draftText = () => getComposerDraftSnapshot(draftKey).text.trim();
+  // An earlier dictation landing in the draft meanwhile is read again with the draft.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const pending = pendingDraftIds(draftKey);
+    if (!pending.includes(voiceId)) break;
+    const earlierIds = pending.filter((id) => id !== voiceId);
+    if (await holdVoiceThreadMessage(voiceId, draftKey, draftText(), message, earlierIds)) {
+      return true;
+    }
+  }
+  if (hasVoiceItem(voiceId)) return false;
+  // Its words beat the hold into the draft, whose own send the busy screen ignored; an empty draft
+  // went out with them already, see messageOfSentDraft.
+  if (!draftText() && getComposerDraftSnapshot(draftKey).attachments.length === 0) return false;
+  const { awaitingVoiceId: _, ...plain } = message;
+  return enqueueWithPendingVoice(draftKey, { ...plain, text: draftText() });
 }
 
 /** Switches a sent recording between steering the agent and queueing behind it. */
@@ -449,8 +607,7 @@ export const setVoiceSteering = (item: VoiceOutboxItem, steers: boolean): Promis
   voiceOutbox.setSteering(item.id, steers);
 
 /** False once the recording's words have landed where they belong, or it was given up. */
-export const hasVoiceItem = (id: string) =>
-  voiceOutbox.getSnapshot().some((item) => item.id === id);
+const hasVoiceItem = (id: string) => voiceOutbox.getSnapshot().some((item) => item.id === id);
 
 /** A discarded dictation's recordings wait only for their undo, not to be sent. */
 const pendingDraftIds = (draftKey: string) =>

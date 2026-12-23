@@ -102,7 +102,7 @@ import {
   type ThreadListV2Status,
 } from "./threadListV2";
 import { QueuedMessageIcon } from "./queued-message-icon";
-import { VoiceMessageStatus } from "../voice-input/VoiceMessageStatus";
+import { DraftVoiceStatus, VoiceMessageStatus } from "../voice-input/VoiceMessageStatus";
 import { useThreadVoiceStatus } from "../voice-input/voiceOutboxRuntime";
 import type { ThreadVoiceStatus } from "../voice-input/voiceThreadMessages";
 import { scopedThreadKey } from "../../lib/scopedEntities";
@@ -896,7 +896,9 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
       {!isDraft ? (
         <View className="mt-1" style={{ paddingLeft: titleTextInset }}>
           {pendingTask.message.awaitingVoiceId ? (
-            <VoiceMessageStatus voiceId={pendingTask.message.awaitingVoiceId} />
+            <View className="flex-row">
+              <VoiceMessageStatus fill voiceId={pendingTask.message.awaitingVoiceId} />
+            </View>
           ) : (
             <Text
               className={cn(
@@ -910,7 +912,9 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
             </Text>
           )}
         </View>
-      ) : null}
+      ) : (
+        <DraftVoiceStatus draftKey={pendingTask.draftKey} inset={titleTextInset} />
+      )}
       {branch || props.environmentLabel ? (
         <View className="mt-1 flex-row items-center gap-1" style={{ paddingLeft: titleTextInset }}>
           {props.environmentLabel && props.environmentMachine ? (
@@ -1005,7 +1009,9 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
               accessibilityHint={
                 isDraft
                   ? gt`Opens the draft in the new task composer. Swipe left to discard.`
-                  : gt`Sends when the environment reconnects. Opens the task for editing. Swipe left to delete.`
+                  : pendingTask.message.awaitingVoiceId
+                    ? gt`Opens the chat, which starts once the recording is transcribed. Swipe left to delete.`
+                    : gt`Sends when the environment reconnects. Opens the task for editing. Swipe left to delete.`
               }
               accessibilityLabel={pendingTask.title}
               accessibilityRole="button"

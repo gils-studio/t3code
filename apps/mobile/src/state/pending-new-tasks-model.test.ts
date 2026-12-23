@@ -10,6 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildPendingNewTasks,
+  isQueuedCreationSending,
   type PendingDraftProjectDefaults,
   pendingDraftBranchNeedsRefs,
   resolvePendingDraftBranch,
@@ -89,6 +90,28 @@ function queuedCreation(environmentId: string): QueuedThreadMessage {
 }
 
 describe("buildPendingNewTasks", () => {
+  // The list files a creation that is being sent under Working, which is folded by default.
+  it("keeps a chat that waits for its recording in sight", () => {
+    const environmentId = EnvironmentId.make("connected");
+    const waiting: QueuedThreadMessage = {
+      ...queuedCreation("connected"),
+      awaitingVoiceId: "voice-1",
+    };
+    const sendGate = {
+      connectedEnvironmentIds: new Set([environmentId]),
+      operableEnvironmentIds: new Set([environmentId]),
+      shellStatuses: new Map([[environmentId, "live" as const]]),
+      retryingMessageIds: {},
+    };
+    const { awaitingVoiceId: _voice, ...transcribed } = waiting;
+
+    expect(isQueuedCreationSending(waiting, sendGate)).toBe(false);
+    expect(buildPendingNewTasks({ queuedMessages: [waiting], drafts: {}, sendGate })).toHaveLength(
+      1,
+    );
+    expect(isQueuedCreationSending(transcribed, sendGate)).toBe(true);
+  });
+
   it("lists only creations the outbox is not sending yet", () => {
     const sending = EnvironmentId.make("sending");
     const syncing = EnvironmentId.make("syncing");

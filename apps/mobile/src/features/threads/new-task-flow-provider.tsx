@@ -243,6 +243,7 @@ type NewTaskFlowContextValue = {
     metadata: TurnCommandMetadata,
     options?: {
       readonly currentCheckoutBranch?: string | null;
+      readonly voice?: VoiceThreadStart;
     },
   ) => QueuedThreadMessage | null;
   readonly setPrompt: (value: string) => void;

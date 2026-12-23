@@ -8,9 +8,10 @@ type State = { readonly blocked: boolean; readonly dictating: boolean };
 
 function setup(initial: State) {
   const send = vi.fn();
+  const left = vi.fn();
   let request = () => {};
   function Composer(props: State) {
-    request = useVoiceDraftSend({ ...props, send });
+    request = useVoiceDraftSend({ ...props, send, left });
     return null;
   }
   const root = createRoot(document.createElement("div"));
@@ -18,6 +19,7 @@ function setup(initial: State) {
   render(initial);
   return {
     send,
+    left,
     render,
     request: () => act(() => request()),
     [Symbol.dispose]: () => act(() => root.unmount()),
@@ -56,4 +58,17 @@ it("leaves the words to a dictation into the same draft, which carries them", ()
   composer.render({ blocked: true, dictating: true });
   composer.render({ blocked: false, dictating: false });
   expect(composer.send).not.toHaveBeenCalled();
+});
+
+it("hands a send it could not do back when it closes, and only that one", () => {
+  const sent = setup({ blocked: false, dictating: false });
+  sent.request();
+  sent[Symbol.dispose]();
+  expect(sent.left).not.toHaveBeenCalled();
+
+  const blocked = setup({ blocked: true, dictating: false });
+  blocked.request();
+  blocked[Symbol.dispose]();
+  expect(blocked.left).toHaveBeenCalledOnce();
+  expect(blocked.send).not.toHaveBeenCalled();
 });

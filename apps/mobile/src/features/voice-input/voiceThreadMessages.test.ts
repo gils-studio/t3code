@@ -8,6 +8,7 @@ import {
 } from "../threads/pending-thread-feed";
 import type { VoiceOutboxItem } from "./voiceOutbox";
 import {
+  draftVoiceItem,
   newChatVoiceItem,
   threadVoiceStatus,
   voiceDeliveryNotice,
@@ -133,6 +134,7 @@ describe("voice messages of a thread", () => {
     expect(status([item({}), item({ id: "voice-2", phase: "failed" })])).toBe("transcribing");
     expect(status([item({ phase: "failed" })])).toBe("failed");
     expect(status([item({ mode: "draft", phase: "uploading" })])).toBeNull();
+    expect(status([item({ mode: "draft", submitDraft: true })])).toBe("transcribing");
     expect(status([item({ ownerKey: "other", phase: "uploading" })])).toBeNull();
   });
 
@@ -146,6 +148,10 @@ describe("voice messages of a thread", () => {
       "Sending voice message",
     );
     expect(voiceDeliveryNotice([item({ mode: "draft", phase: "uploading" })])).toBeNull();
+    // Sent from a new chat that has not started: without the phone it would stay a draft.
+    expect(voiceDeliveryNotice([item({ mode: "draft", submitDraft: true })])?.title).toBe(
+      "Sending voice message",
+    );
   });
 });
 
@@ -174,6 +180,14 @@ describe("a recording sent from a new chat", () => {
     expect(newChatVoiceItem([sent({ phase: "recording" })], "new-chat")).toBeNull();
     expect(newChatVoiceItem([sent()], "other-chat")).toBeNull();
     expect(newChatVoiceItem([sent()], null)).toBeNull();
+  });
+
+  it("shows under its draft in the chat list until the words are in, dictations too", () => {
+    expect(draftVoiceItem([sent({ submitDraft: false })], "new-chat")?.id).toBe("voice-1");
+    expect(draftVoiceItem([sent(), sent({ id: "voice-2" })], "new-chat")?.id).toBe("voice-2");
+    expect(draftVoiceItem([sent({ phase: "recording" })], "new-chat")).toBeNull();
+    expect(draftVoiceItem([sent({ joinedTo: "voice-2" })], "new-chat")).toBeNull();
+    expect(draftVoiceItem([sent()], "other-chat")).toBeNull();
   });
 
   it("opens its chat with the live words, or the label when none came", () => {

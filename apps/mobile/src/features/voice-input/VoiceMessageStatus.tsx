@@ -10,6 +10,7 @@ import { cn } from "../../lib/cn";
 import { canDismissVoiceItem, failedEarlierOf, type VoiceOutboxItem } from "./voiceOutbox";
 import {
   setVoiceSteering,
+  useShownVoiceOutboxItems,
   useVoiceOutboxItems,
   useVoiceProgress,
   voiceOutbox,
@@ -17,6 +18,7 @@ import {
 import { copyVoiceWords, hasVoiceAudio, shareVoiceAudio } from "./voiceRescue";
 import {
   canToggleVoiceSteering,
+  draftVoiceItem,
   voiceFailureDetail,
   voiceItemLabel,
   voiceItemSteers,
@@ -286,6 +288,21 @@ export function VoiceMessageStatus(props: {
           </Text>
         </Pressable>
       ) : null}
+    </View>
+  );
+}
+
+/** Under a draft in the chat list, so a recording on its way there never looks like nothing. */
+export function DraftVoiceStatus(props: {
+  readonly draftKey: string;
+  /** Aligns it with the row's title, past the project icon. */
+  readonly inset: number;
+}) {
+  const item = draftVoiceItem(useShownVoiceOutboxItems(), props.draftKey);
+  if (!item) return null;
+  return (
+    <View className="mt-1" style={{ paddingLeft: props.inset }}>
+      <VoiceItemStatus compact fill item={item} />
     </View>
   );
 }
