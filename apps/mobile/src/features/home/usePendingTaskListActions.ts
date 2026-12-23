@@ -14,7 +14,7 @@ import {
   holdEditingQueuedMessage,
   releaseEditingQueuedMessage,
 } from "../../state/use-thread-outbox";
-import { discardDraftVoice } from "../voice-input/discardDraftVoice";
+import { discardDraftVoice, discardHeldVoice } from "../voice-input/discardDraftVoice";
 import { withThreadDismissal } from "./thread-dismissal";
 
 export function usePendingTaskListActions(
@@ -91,7 +91,12 @@ export function usePendingTaskListActions(
             const releaseUnlessEditing = () => {
               if (!heldByEditor) releaseEditingQueuedMessage(messageId);
             };
-            const remove = () => removeThreadOutboxMessage(pendingTask.message);
+            const remove = async () => {
+              const removed = await removeThreadOutboxMessage(pendingTask.message);
+              const voiceId = pendingTask.message.awaitingVoiceId;
+              if (removed && voiceId) await discardHeldVoice(voiceId);
+              return removed;
+            };
             void (
               heldByEditor
                 ? remove()

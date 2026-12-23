@@ -1007,7 +1007,9 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
               accessibilityHint={
                 isDraft
                   ? gt`Opens the draft in the new task composer. Swipe left to discard.`
-                  : gt`Sends when the environment reconnects. Opens the task for editing. Swipe left to delete.`
+                  : pendingTask.message.awaitingVoiceId
+                    ? gt`Opens the chat, which starts once the recording is transcribed. Swipe left to delete.`
+                    : gt`Sends when the environment reconnects. Opens the task for editing. Swipe left to delete.`
               }
               accessibilityLabel={pendingTask.title}
               accessibilityRole="button"

@@ -779,6 +779,21 @@ describe("VoiceOutbox", () => {
       expect(h.stored.size).toBe(0);
     });
 
+    it("a deleted chat takes every recording it waits for with it", async () => {
+      const h = harness();
+      await dictate(h, "file:///cache/a.aac");
+      await dictate(h, "file:///cache/b.aac");
+      await h.outbox.holdThreadMessage(
+        "voice-2",
+        holding(held, "owner", "", async () => {}, ["voice-1"]),
+      );
+      await h.outbox.discard("voice-2");
+      h.jobs.set("voice-1", h.done("erstens"));
+      await h.outbox.poll();
+      expect(h.stored.size).toBe(0);
+      expect(h.drafts.get("owner")).toBeUndefined();
+    });
+
     it("a draft sent without its composer goes with its last dictation", async () => {
       const h = harness();
       await dictate(h, "file:///cache/a.aac");

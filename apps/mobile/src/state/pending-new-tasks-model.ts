@@ -98,6 +98,8 @@ export function isQueuedCreationSending(
 ): boolean {
   const environmentId = message.environmentId;
   return (
+    // One that waits for its recording is not on its way: it stays in sight, with where that stands.
+    message.awaitingVoiceId === undefined &&
     isQueuedThreadCreationSendable(message) &&
     gate.retryingMessageIds[message.messageId] !== true &&
     gate.operableEnvironmentIds.has(environmentId) &&

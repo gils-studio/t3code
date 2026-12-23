@@ -758,11 +758,14 @@ export class VoiceOutbox {
     return this.enqueue(async () => {
       const item = this.items.get(id);
       if (!item || item.phase === "recording") return;
-      await this.dependencies
-        .getClient(item.environmentId)
-        ?.acknowledge(id)
-        .catch(() => {});
-      await this.forget(id);
+      // The earlier ones it carries first, else a crash in between leaves their words to the draft.
+      for (const part of [...(item.earlierIds ?? []), id]) {
+        await this.dependencies
+          .getClient(this.items.get(part)?.environmentId)
+          ?.acknowledge(part)
+          .catch(() => {});
+        await this.forget(part);
+      }
     });
   }
 

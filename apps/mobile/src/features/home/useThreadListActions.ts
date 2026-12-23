@@ -10,7 +10,7 @@ import * as Haptics from "expo-haptics";
 import { msg } from "gt-react-native";
 import { useRef } from "react";
 
-import { discardDraftVoice } from "../voice-input/discardDraftVoice";
+import { discardDraftVoice, discardHeldVoice } from "../voice-input/discardDraftVoice";
 import { withThreadDismissal } from "./thread-dismissal";
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
@@ -124,16 +124,13 @@ function liveThread(thread: EnvironmentThreadShell): EnvironmentThreadShell {
   );
 }
 
-/** See discardLocalThread; the voice outbox loads lazily, it pulls in native file modules. */
+/** See discardLocalThread. */
 function discardLocalThreadFromList(thread: EnvironmentThreadShell): Promise<boolean | null> {
   return discardLocalThread(thread, {
     serverThreads: () => appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
     queuedMessages: () => appAtomRegistry.get(threadOutboxManager.queuedMessagesByThreadKeyAtom),
     removeMessage: (message) => removeThreadOutboxMessage(message),
-    discardVoice: async (voiceId) => {
-      const { voiceOutbox } = await import("../voice-input/voiceOutboxRuntime");
-      await voiceOutbox.discard(voiceId);
-    },
+    discardVoice: discardHeldVoice,
   });
 }
 
