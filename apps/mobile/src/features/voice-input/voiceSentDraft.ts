@@ -5,7 +5,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ThreadId,
 } from "@t3tools/contracts";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useRef } from "react";
 
 import type { TurnCommandMetadata } from "../../lib/commandMetadata";
 import { composerContextSendBlockReason } from "../../lib/composerContext";
@@ -55,14 +55,18 @@ export function newChatOfDraft(draftKey: string): VoiceNewChat | null {
 
 /** Lets a recording sent from this new-chat screen start its chat after the screen was left. */
 export function useVoiceNewChat(draftKey: string | null, screen: NewChatScreen): void {
-  const start = useEffectEvent(screen.start);
-  const opened = useEffectEvent(screen.opened);
+  // Not effect events: the dictation capsule asks while it renders, where React refuses those.
+  const latest = useRef(screen);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the voice outbox asks outside React for what the screen last rendered
+  useEffect(() => {
+    latest.current = screen;
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers with the voice outbox, which lives outside React
   useEffect(() => {
     if (draftKey === null) return;
     return openNewChatScreen(draftKey, {
-      start: () => start(),
-      opened: (message) => opened(message),
+      start: () => latest.current.start(),
+      opened: (message) => latest.current.opened(message),
     });
   }, [draftKey]);
 }

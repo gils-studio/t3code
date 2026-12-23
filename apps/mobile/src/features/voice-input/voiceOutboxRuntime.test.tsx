@@ -110,7 +110,7 @@ import {
   useVoiceDraftSubmit,
   voiceOutbox,
 } from "./voiceOutboxRuntime";
-import { openNewChatScreen } from "./voiceSentDraft";
+import { newChatOfDraft, openNewChatScreen, useVoiceNewChat } from "./voiceSentDraft";
 
 const chat: QueuedThreadMessage = {
   environmentId: EnvironmentId.make("env"),
@@ -192,6 +192,32 @@ beforeEach(async () => {
   await voiceOutbox.poll();
   phone.queued.clear();
   phone.drafts.clear();
+});
+
+// It threw there, which took the whole app down as soon as a new chat was dictated into.
+it("the dictation capsule can ask while it renders whether a new chat could start", () => {
+  const draftKey = newDraftKey();
+  const seen: Array<string | undefined> = [];
+  function Screen(props: { readonly runtimeMode: "full-access" | "approval-required" }) {
+    useVoiceNewChat(draftKey, {
+      start: () => ({ ...chat, runtimeMode: props.runtimeMode }),
+      opened: () => {},
+    });
+    return null;
+  }
+  function Capsule() {
+    seen.push(newChatOfDraft(draftKey)?.runtimeMode);
+    return null;
+  }
+  const screen = createRoot(document.createElement("div"));
+  const capsule = createRoot(document.createElement("div"));
+  act(() => screen.render(<Screen runtimeMode="full-access" />));
+  act(() => screen.render(<Screen runtimeMode="approval-required" />));
+  act(() => capsule.render(<Capsule />));
+  act(() => screen.unmount());
+  act(() => capsule.render(<Capsule />));
+  expect(seen).toEqual(["approval-required", "approval-required"]);
+  act(() => capsule.unmount());
 });
 
 it("starts the chat of a recording whose screen was left, words or not", async () => {
