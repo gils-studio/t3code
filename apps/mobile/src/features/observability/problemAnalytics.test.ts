@@ -7,6 +7,7 @@ vi.mock("react-native", () => ({
   Dimensions: { get: () => ({ width: 400, height: 800 }) },
 }));
 vi.mock("expo-constants", () => ({ default: { expoConfig: { version: "2.4.0" } } }));
+vi.mock("expo-application", () => ({ nativeBuildVersion: "412" }));
 vi.mock("expo-sqlite/kv-store", () => ({ SQLiteStorage: vi.fn() }));
 vi.mock("../../i18n/messages", () => ({ getActiveLocale: () => "de" }));
 

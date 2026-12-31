@@ -7,6 +7,7 @@ import {
   type QueuePersistence,
 } from "@t3tools/client-runtime/problem-analytics";
 import type { NavigationState, PartialState } from "@react-navigation/native";
+import * as Application from "expo-application";
 import Constants from "expo-constants";
 import { SQLiteStorage } from "expo-sqlite/kv-store";
 import { Dimensions, Platform, type GestureResponderEvent } from "react-native";
@@ -82,10 +83,18 @@ interface ErrorUtilsLike {
   setGlobalHandler(handler: (error: unknown, isFatal?: boolean) => void): void;
 }
 
+// Every fork build carries the same app.config version; the native build number (the commit count
+// for Android preview builds) tells them apart, in the server's `<version>-gils.<count>` form.
+function analyticsVersion() {
+  const version = Constants.expoConfig?.version ?? "0.0.0";
+  const build = Application.nativeBuildVersion;
+  return build && /^\d+$/.test(build) ? `${version}-gils.${build}` : version;
+}
+
 function startMobileProblemAnalytics(os: "android" | "ios") {
   const { width, height } = Dimensions.get("screen");
   return startProblemAnalytics({
-    version: Constants.expoConfig?.version ?? "0.0.0",
+    version: analyticsVersion(),
     dev: __DEV__,
     locale: getActiveLocale,
     platform: "android-native",
